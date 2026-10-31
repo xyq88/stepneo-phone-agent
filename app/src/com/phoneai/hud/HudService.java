@@ -129,10 +129,7 @@ public class HudService extends Service {
         int[] ssz = screenSize();
         int sw = ssz[0], sh = ssz[1];
         int min = (int) (sw * 0.35f);
-        // 再宽的话「宽 × 宽高比」的高度就超过屏幕，底栏和缩放把柄会被顶出去，就再也调不回来
-        int[] box = availBox();
-        int maxByHeight = (int) (((sh - box[2] - box[3]) - 58 * density) / Math.max(0.1f, panelAspect));
-        int max = Math.min(sw, maxByHeight);
+        int max = sw;   // 高度不够就裁画面，所以宽度可以顶到满屏
         if (max < min) max = min;
         if (w < min) w = min;
         if (w > max) w = max;
@@ -195,21 +192,11 @@ public class HudService extends Service {
             int[] box = availBox();
             int topIn = box[2], botIn = box[3];
             int availH = sh - topIn - botIn;
-            int w, bodyH;
-            if (panelW > 0) {
-                // 手动调过尺寸就按用户的来
-                w = panelW;
-                bodyH = (int) (w * aspect);
-            } else {
-                // 默认：占屏宽 72%（第一次打开别糊满整屏），同时不超过可用高度
-                int fitH = availH - chrome;
-                w = (int) (sw * 0.72f);
-                bodyH = (int) (w * aspect);
-                if (bodyH > fitH) {
-                    bodyH = fitH;
-                    w = (int) (bodyH / aspect);
-                }
-            }
+            // 宽度优先：宽度定了，画面高度不够就裁掉底部（不再为了塞下高度去缩宽度）
+            int w = panelW > 0 ? panelW : (int) (sw * 0.97f);   // 比最初的 872 宽约 20%
+            int imgH = (int) (w * aspect);
+            int maxImgH = Math.max((int) (120 * density), availH - chrome);
+            int bodyH = Math.min(imgH, maxImgH);
             lp.width = w;
             lp.height = chrome + bodyH;
             if (resizeMinH > lp.height) lp.height = resizeMinH;
@@ -474,6 +461,12 @@ public class HudService extends Service {
         }
 
         void collapse() {
+            // 收起来时把交互状态清干净，否则底栏可能一直显示“松手固定”
+            resizing = false;
+            dragBar = false;
+            moving = false;
+            svc.resizePinTop = -1;
+            svc.resizeMinH = -1;
             if (!expanded) return;
             expanded = false;
             svc.applySize(false);
@@ -536,7 +529,9 @@ public class HudService extends Service {
             }
             int hh = (int) (36 * dp), fh = (int) (22 * dp);
             int[] sz = curSize();
-            int bh = (int) ((W) * (sz[1] / (float) sz[0]));
+            int fullH = (int) ((W) * (sz[1] / (float) sz[0]));
+            // 宽度优先的代价：按宽度算出来的画面比窗口高时，只画上面能放下的部分（底部裁掉）
+            int bh = Math.min(fullH, Math.max(1, H - hh - fh));
             fill.setColor(0xF5151719);
             dst.set(0, 0, W, H);
             c.drawRoundRect(dst, 14 * dp, 14 * dp, fill);
@@ -567,7 +562,9 @@ public class HudService extends Service {
 
             Bitmap bm = frame;
             if (bm != null && !bm.isRecycled()) {
-                src.set(0, 0, bm.getWidth(), bm.getHeight());
+                int srcH = bm.getHeight();
+                if (fullH > bh) srcH = Math.max(1, (int) (bm.getHeight() * (bh / (float) fullH)));
+                src.set(0, 0, bm.getWidth(), srcH);
                 dst.set(0, hh, W, hh + bh);
                 c.drawBitmap(bm, src, dst, imgp);
             } else {
@@ -769,7 +766,8 @@ public class HudService extends Service {
                     dragBar = false;
                     int hh = (int) (36 * dp);
                     int[] sz = curSize();
-                    int bh = (int) ((getWidth()) * (sz[1] / (float) sz[0]));
+                    int fullH = (int) ((getWidth()) * (sz[1] / (float) sz[0]));
+                    int bh = Math.min(fullH, Math.max(1, getHeight() - hh - (int) (22 * dp)));
                     if (y < hh) {
                         // 静音按钮（关闭钮左边）：点一下切换，状态先本地翻转，再让 daemon 确认
                         if (x > getWidth() - 64 * dp && x < getWidth() - 36 * dp) {
