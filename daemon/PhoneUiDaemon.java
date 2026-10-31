@@ -1779,7 +1779,66 @@ public final class PhoneUiDaemon {
         }
     }
 
+    /** InputManager 单例与 injectInputEvent 方法（反射拿，shell 有 INJECT_EVENTS）。 */
+    private static Object inputMgr;
+    private static java.lang.reflect.Method injectEv;
+    private static boolean injectTried = false;
+
+    /**
+     * 直接在 daemon 进程里注入触摸，事件带 displayId。
+     * 比 `input -d N tap x y` 快得多：后者每次要 fork 一个 java 进程（实测 ~600ms）。
+     */
+    private static boolean injectToDisplay(int displayId, int x1, int y1, int x2, int y2, int dur, boolean swipe) {
+        try {
+            if (!injectTried) {
+                injectTried = true;
+                Class<?> c = Class.forName("android.hardware.input.InputManager");
+                java.lang.reflect.Method g = c.getDeclaredMethod("getInstance");
+                g.setAccessible(true);
+                inputMgr = g.invoke(null);
+                for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                    if (!m.getName().equals("injectInputEvent")) continue;
+                    Class<?>[] ps = m.getParameterTypes();
+                    if (ps.length == 2 && ps[1] == int.class) {
+                        m.setAccessible(true);
+                        injectEv = m;
+                        break;
+                    }
+                }
+            }
+            if (inputMgr == null || injectEv == null) return false;
+            long now = SystemClock.uptimeMillis();
+            MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x1, y1, 0);
+            down.setDisplayId(displayId);
+            injectEv.invoke(inputMgr, down, 2);       // 2 = WAIT_FOR_FINISH
+            down.recycle();
+            int total = swipe ? Math.max(60, dur) : 45;
+            if (swipe) {
+                int steps = Math.max(4, Math.min(18, dur / 20));
+                for (int i = 1; i < steps; i++) {
+                    float fx = x1 + (x2 - x1) * i / (float) steps;
+                    float fy = y1 + (y2 - y1) * i / (float) steps;
+                    MotionEvent mv = MotionEvent.obtain(now, now + (long) dur * i / steps,
+                            MotionEvent.ACTION_MOVE, fx, fy, 0);
+                    mv.setDisplayId(displayId);
+                    injectEv.invoke(inputMgr, mv, 0); // 0 = ASYNC
+                    mv.recycle();
+                }
+            }
+            float ex = swipe ? x2 : x1, ey = swipe ? y2 : y1;
+            MotionEvent up = MotionEvent.obtain(now, now + total, MotionEvent.ACTION_UP, ex, ey, 0);
+            up.setDisplayId(displayId);
+            injectEv.invoke(inputMgr, up, 2);
+            up.recycle();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static void hudInput(String kind, int displayId, int x1, int y1, int x2, int y2, int dur) {
+        boolean swipe = !kind.equals("tap");
+        if (injectToDisplay(displayId, x1, y1, x2, y2, dur, swipe)) return;   // 快路径
         StringBuilder sb = new StringBuilder("input -d ").append(displayId).append(' ').append(kind);
         if (kind.equals("tap")) {
             sb.append(' ').append(x1).append(' ').append(y1);

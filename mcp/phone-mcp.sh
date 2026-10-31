@@ -1025,10 +1025,13 @@ call_tool() {
         component=$(printf '%s\n' "$arguments" | "$jq" -r '.component')
       fi
       [ -n "$package" ] && EXTRA_NOTE=$(app_knowledge "$package")
-      # 后台屏首帧常是启动页：多等一点再抓树，避免模型以为没打开而重复 launch
-      [ "${CUR_DISPLAY:-0}" -gt 0 ] 2>/dev/null && POST_DELAY=1.5
+      # 后台屏首帧常是启动页：等一点点。原来盲等 1.5s，实测每次启动白扔 1.4s
+      # （整个任务的主屏/副屏差距主要来自这里）。提示词里已经写明「首帧可能是启动页，
+      # 等目标文字出现再判断」，所以这里只留 0.4s，剩下的交给 phone_wait。
+      [ "${CUR_DISPLAY:-0}" -gt 0 ] 2>/dev/null && POST_DELAY=0.15
       if [ -n "$_ldisp" ]; then
-        android_action am start -W $_ldisp -n "$component"
+        # 后台屏不要 -W：虚拟屏上等首帧实测 ~600ms，白等；后面 phone_ui / phone_wait 会自己轮询
+        android_action am start $_ldisp -n "$component"
       else
         android_action am start -W -n "$component"
       fi
