@@ -123,24 +123,113 @@ public class HudService extends Service {
         }
     }
 
+    /** 真实屏幕尺寸：getDisplayMetrics() 给的是可用区（2184），比屏幕矮 220px。 */
+    /** 面板宽度可调（右下角拖）。太窄了看不清画面，所以下限 35% 屏宽。 */
+    void setPanelWidth(int w) {
+        int[] ssz = screenSize();
+        int sw = ssz[0], sh = ssz[1];
+        int min = (int) (sw * 0.35f);
+        // 再宽的话「宽 × 宽高比」的高度就超过屏幕，底栏和缩放把柄会被顶出去，就再也调不回来
+        int[] box = availBox();
+        int maxByHeight = (int) (((sh - box[2] - box[3]) - 58 * density) / Math.max(0.1f, panelAspect));
+        int max = Math.min(sw, maxByHeight);
+        if (max < min) max = min;
+        if (w < min) w = min;
+        if (w > max) w = max;
+        if (panelW == w) return;
+        if (panelX < 0 && lp != null) {
+            panelX = lp.x;
+            panelY = lp.y;
+        }
+        panelW = w;
+        applySize(true);
+    }
+
+    /** 读系统 dimen（状态栏/导航栏高度）。 */
+    int dimenPx(String name, int fallback) {
+        try {
+            int id = getResources().getIdentifier(name, "dimen", "android");
+            if (id > 0) return getResources().getDimensionPixelSize(id);
+        } catch (Throwable ignored) { }
+        return fallback;
+    }
+
+    /** 面板可用的纵向范围（避开状态栏和导航栏）。 */
+    int[] availBox() {
+        int[] ssz = screenSize();
+        int top = dimenPx("status_bar_height", (int) (28 * density));
+        int bottom = dimenPx("navigation_bar_height", (int) (24 * density));
+        if (top < 0) top = 0;
+        if (bottom < 0) bottom = 0;
+        return new int[]{ssz[0], ssz[1], top, bottom};
+    }
+
+    int[] screenSize() {
+        try {
+            WindowManager w = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+            android.graphics.Rect b = w.getMaximumWindowMetrics().getBounds();
+            if (b.width() > 0 && b.height() > 0) return new int[]{b.width(), b.height()};
+        } catch (Throwable ignored) { }
+        try {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            android.hardware.display.DisplayManager dmgr =
+                    (android.hardware.display.DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+            dmgr.getDisplay(android.view.Display.DEFAULT_DISPLAY).getRealMetrics(dm);
+            return new int[]{dm.widthPixels, dm.heightPixels};
+        } catch (Throwable ignored) { }
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        return new int[]{dm.widthPixels, dm.heightPixels};
+    }
+
     void applySize(boolean expanded) {
         if (view == null || lp == null || wm == null) return;
-        int sw = getResources().getDisplayMetrics().widthPixels;
-        int sh = getResources().getDisplayMetrics().heightPixels;
+        int[] ssz = screenSize();
+        int sw = ssz[0];
+        int sh = ssz[1];
         if (expanded) {
             int[] sz = view.curSize();
             int chrome = (int) (58 * density);
             int maxH = sh - (int) (96 * density);
-            int w = (int) (sw * 0.95f);
-            int bodyH = (int) (w * (sz[1] / (float) sz[0]));
-            if (bodyH + chrome > maxH) {
-                w = (int) ((maxH - chrome) * (sz[0] / (float) sz[1]));
-                bodyH = (int) (w * (sz[1] / (float) sz[0]));
+            float aspect = sz[1] / (float) sz[0];
+            panelAspect = aspect;
+            int[] box = availBox();
+            int topIn = box[2], botIn = box[3];
+            int availH = sh - topIn - botIn;
+            int w, bodyH;
+            if (panelW > 0) {
+                // 手动调过尺寸就按用户的来
+                w = panelW;
+                bodyH = (int) (w * aspect);
+            } else {
+                // 默认：占屏宽 72%（第一次打开别糊满整屏），同时不超过可用高度
+                int fitH = availH - chrome;
+                w = (int) (sw * 0.72f);
+                bodyH = (int) (w * aspect);
+                if (bodyH > fitH) {
+                    bodyH = fitH;
+                    w = (int) (bodyH / aspect);
+                }
             }
             lp.width = w;
             lp.height = chrome + bodyH;
-            lp.x = (sw - lp.width) / 2;
-            lp.y = Math.max((int) (20 * density), (sh - lp.height) / 2);
+            if (resizeMinH > lp.height) lp.height = resizeMinH;
+            if (resizePinTop >= 0) {
+                // 实时缩放：上边钉住，底边随尺寸往上收；高度不足时向下补黑，
+                // 保证手指一直在窗口内（否则系统会 CANCEL 掉整个手势）
+                lp.x = Math.max(0, Math.min(sw - lp.width, panelX < 0 ? 0 : panelX));
+                lp.y = resizePinTop;
+                panelX = lp.x;
+                panelY = lp.y;
+            } else if (panelX >= 0 && panelY >= 0) {
+                // 拖过就回到原位（尺寸可能变了，夹回屏内）
+                lp.x = Math.max(0, Math.min(sw - lp.width, panelX));
+                lp.y = Math.max(0, Math.min(sh - lp.height, panelY));
+                panelX = lp.x;
+                panelY = lp.y;
+            } else {
+                lp.x = (sw - lp.width) / 2;
+                lp.y = topIn + Math.max(0, (availH - lp.height) / 2);
+            }
         } else {
             lp.width = (int) (56 * density);
             lp.height = (int) (56 * density);
@@ -157,6 +246,17 @@ public class HudService extends Service {
 
     int ballX = (int) (10 * density);
     int ballY = (int) (260 * density);
+    /** 面板位置（拖动后记住）；-1 = 还没拖过，自动居中。 */
+    int panelX = -1;
+    int panelY = -1;
+    /** 面板宽度（右下角拖拽调的）；-1 = 默认占屏宽 95%。 */
+    int panelW = -1;
+    /** 缩放时钉住上边（-1 = 不钉）：底边向上收，顶栏不动。 */
+    int resizePinTop = -1;
+    /** 缩放时窗口的最小高度（跟着手指），保证手指不会落到窗口外被 CANCEL。 */
+    int resizeMinH = -1;
+    /** 当前画面宽高比（高/宽），用来算「再宽就装不下高度」的上限。 */
+    float panelAspect = 2404f / 1080f;
 
     void setBallHidden(boolean hidden) {
         if (view == null || lp == null || wm == null || view.expanded) return;
@@ -353,6 +453,16 @@ public class HudService extends Service {
         float downX, downY;
         long downAt;
         boolean moving;
+        /** 这次按下是不是从顶栏/底栏开始的（那里可以拖整块面板）。 */
+        boolean dragBar;
+        float dragAncX, dragAncY;
+        int dragBaseX, dragBaseY;
+        /** 右下角拖拽缩放。 */
+        boolean resizing;
+        float resizeAncX;
+        int resizeBaseW;
+        /** 拖动过程中只是预览，松手才真正改尺寸（边拖边改会让窗口从手指下缩走，被系统 CANCEL）。 */
+        int resizeWant;
 
         HudView(HudService s) {
             super(s);
@@ -468,7 +578,21 @@ public class HudService extends Service {
             dst.set(0, H - fh, W, H);
             c.drawRoundRect(dst, 14 * dp, 14 * dp, fill);
             c.drawRect(0, H - fh, W, H - fh + 16 * dp, fill);
-            String tip = ids.isEmpty() ? "-" : (label() + " · 点=点击 拖=滑动" + (muted ? " · 静音" : ""));
+            // 右下角缩放把柄（三条斜线）
+            float gx = W - 9 * dp, gy = H - fh - 9 * dp;
+            line.setStrokeWidth(1.6f * dp);
+            line.setColor(resizing ? 0xFF4C8DFF : 0xFF7E8794);
+            for (int i = 0; i < 3; i++) {
+                c.drawLine(gx - i * 6 * dp, gy, gx, gy - i * 6 * dp, line);
+            }
+            String tip;
+            if (resizing) {
+                int swp = svc.screenSize()[0];
+                int cw = svc.panelW > 0 ? svc.panelW : svc.lp.width;
+                tip = "宽 " + Math.round(cw * 100f / Math.max(1, swp)) + "% · 松手固定";
+            } else {
+                tip = ids.isEmpty() ? "-" : (label() + " · 点=点击 拖=滑动" + (muted ? " · 静音" : ""));
+            }
             textC(c, tip, W / 2f, H - fh / 2f, 9 * dp, muted ? 0xFFFFB08A : 0xFF7E8794);
         }
 
@@ -505,6 +629,31 @@ public class HudService extends Service {
             }
         }
 
+        /** 拖动整块面板，夹在屏幕内，并把位置记下来（收起再展开还在原处）。 */
+        void dragPanelTo(int nx, int ny) {
+            if (svc.lp == null || svc.wm == null) return;
+            int[] ssz = svc.screenSize();
+            int sw = ssz[0];
+            int sh = ssz[1];
+            int w = svc.lp.width > 0 ? svc.lp.width : getWidth();
+            int h = svc.lp.height > 0 ? svc.lp.height : getHeight();
+            // 面板几乎占满屏，强行整块留屏内就只剩 ~200px 可动，拖起来像卡住。
+            // 改成「顶栏始终可抓、横向至少留 1/3 在屏内」：允许推出边缘，随时能拖回来。
+            int keepX = Math.max((int) (72 * dp), w / 3);
+            int keepY = (int) (36 * dp) + (int) (12 * dp);
+            nx = Math.max(-(w - keepX), Math.min(sw - keepX, nx));
+            ny = Math.max(0, Math.min(Math.max(0, sh - keepY), ny));
+            if (nx == svc.lp.x && ny == svc.lp.y) return;
+            svc.lp.x = nx;
+            svc.lp.y = ny;
+            svc.panelX = nx;
+            svc.panelY = ny;
+            try {
+                svc.wm.updateViewLayout(this, svc.lp);
+            } catch (Throwable ignored) {
+            }
+        }
+
         String label() {
             for (int i = 0; i < ids.size(); i++) {
                 if (ids.get(i) == selDisplay) {
@@ -520,10 +669,33 @@ public class HudService extends Service {
             float x = e.getX(), y = e.getY();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                                        downX = x;
+                    downX = x;
                     downY = y;
                     downAt = System.currentTimeMillis();
                     moving = false;
+                    // 展开时：顶栏（标签/按钮区）和底栏都能拖动整块面板；
+                    // 中间画面区留给点击/滑动注入，不能拖，否则会把操作吃掉。
+                    // 右下角 46x44dp 是缩放把持区，优先判定（在画面区里，但不注入点击）
+                    resizing = expanded && x > getWidth() - 46 * dp && y > getHeight() - 44 * dp;
+                    dragBar = !resizing && expanded && (y < 36 * dp || y > getHeight() - 22 * dp);
+                    if (resizing && svc.lp != null) {
+                        resizeAncX = e.getRawX();
+                        resizeBaseW = svc.lp.width;
+                        resizeWant = resizeBaseW;
+                        if (svc.panelX < 0) {
+                            svc.panelX = svc.lp.x;
+                            svc.panelY = svc.lp.y;
+                        }
+                        // 钉住上边：缩小时底边往上收，顶栏不动
+                        svc.resizePinTop = svc.lp.y;
+                        svc.resizeMinH = svc.lp.y + svc.lp.height - svc.lp.y;   // = 当前高度，够手指用
+                    }
+                    // 拖动必须用「原始屏幕坐标 + 逐帧增量」：
+                    // 窗口跟着手指动，view 内坐标会漂；按按下点算绝对量也会漂。
+                    dragAncX = e.getRawX();
+                    dragAncY = e.getRawY();
+                    dragBaseX = svc.lp == null ? 0 : svc.lp.x;
+                    dragBaseY = svc.lp == null ? 0 : svc.lp.y;
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (!expanded) {
@@ -538,7 +710,35 @@ public class HudService extends Service {
                             } catch (Throwable ignored) {
                             }
                         }
+                        return true;
                     }
+                    if (resizing) {
+                        int sw = svc.screenSize()[0];
+                        int want = resizeBaseW + Math.round(e.getRawX() - resizeAncX);
+                        want = Math.max((int) (sw * 0.35f), Math.min(sw, want));
+                        // 手指如果低于窗口底边，就把窗口向下撑到手指以下，避免 CANCEL
+                        int minH = Math.round(e.getRawY() - svc.resizePinTop) + (int) (34 * dp);
+                        svc.resizeMinH = minH;
+                        if (want != resizeWant) {
+                            resizeWant = want;
+                            svc.setPanelWidth(want);   // 不用松手就能看到变化
+                        } else {
+                            svc.applySize(true);
+                        }
+                        return true;
+                    }
+                    if (dragBar) {
+                        if (!moving && (Math.abs(x - downX) > 8 * dp || Math.abs(y - downY) > 8 * dp)) moving = true;
+                        if (moving && svc.lp != null) {
+                            // 位置 = 按下时的位置 + 手指总位移（不用逐帧累加，避免漂移）
+                            dragPanelTo(dragBaseX + Math.round(e.getRawX() - dragAncX),
+                                    dragBaseY + Math.round(e.getRawY() - dragAncY));
+                        }
+                    }
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    dragBar = false;
+                    moving = false;
                     return true;
                 case MotionEvent.ACTION_UP:
                     long dt = System.currentTimeMillis() - downAt;
@@ -550,6 +750,23 @@ public class HudService extends Service {
                         }
                         return true;
                     }
+                    if (resizing) {
+                        resizing = false;
+                        svc.resizePinTop = -1;
+                        svc.resizeMinH = -1;
+                        // 必须强制重排：panelW 在拖动时已经更新过，setPanelWidth 会提前 return，
+                        // 导致松手后仍留着「撑到手指」的多余高度（底栏不往上收）
+                        svc.panelW = resizeWant;
+                        svc.applySize(true);
+                        return true;
+                    }
+                    // 拖动结束：不要当成点标签/关闭
+                    if (dragBar && moving) {
+                        moving = false;
+                        dragBar = false;
+                        return true;
+                    }
+                    dragBar = false;
                     int hh = (int) (36 * dp);
                     int[] sz = curSize();
                     int bh = (int) ((getWidth()) * (sz[1] / (float) sz[0]));
