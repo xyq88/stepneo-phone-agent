@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -179,6 +180,24 @@ public class HudService extends Service {
         });
     }
 
+    /** 面板上的静音按钮：交给 daemon 干活（它才有 AudioManager 权限与状态）。 */
+    void fireAudio(final String action) {
+        io.execute(new Runnable() {
+            public void run() {
+                try {
+                    JSONObject r = new JSONObject(get(BASE + "/audio?action=" + action));
+                    final boolean m = r.optBoolean("mute", true);
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (view != null) view.setAudio(m);
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
     private void loop() {
         List<Integer> ids = new ArrayList<Integer>();
         List<Integer> slots = new ArrayList<Integer>();
@@ -211,10 +230,15 @@ public class HudService extends Service {
                     slots = nsl;
                     names = nnm;
                     sizes = nsz;
+                    JSONObject au = st.optJSONObject("audio");
+                    final boolean muted = au == null || au.optBoolean("mute", true);
                     lastStatus = System.currentTimeMillis();
                     ui.post(new Runnable() {
                         public void run() {
-                            if (view != null) view.setData(nid, nsl, nnm, nsz, -1, null);
+                            if (view != null) {
+                                view.setData(nid, nsl, nnm, nsz, -1, null);
+                                view.setAudio(muted);
+                            }
                         }
                     });
                 }
@@ -322,6 +346,8 @@ public class HudService extends Service {
         volatile List<int[]> sizes = new ArrayList<int[]>();
         volatile int selDisplay = -1;
         volatile Bitmap frame;
+        /** 后台屏是否静音（服务端状态；默认开）。 */
+        volatile boolean muted = true;
 
         volatile boolean expanded = false;
         float downX, downY;
@@ -341,6 +367,13 @@ public class HudService extends Service {
             if (!expanded) return;
             expanded = false;
             svc.applySize(false);
+        }
+
+        void setAudio(boolean m) {
+            if (muted != m) {
+                muted = m;
+                invalidate();
+            }
         }
 
         void setData(List<Integer> i, List<Integer> sl, List<String> n, List<int[]> sz, int sel, Bitmap bm) {
@@ -385,7 +418,7 @@ public class HudService extends Service {
                 fill.setColor(0xF015171A);
                 c.drawCircle(cx, cy, r, fill);
                 line.setStrokeWidth(1.8f * dp);
-                line.setColor(0xFF4C8DFF);
+                line.setColor(muted ? 0xFFFF9F6B : 0xFF4C8DFF);   // 静音时球变橙，一眼看出
                 c.drawCircle(cx, cy, r, line);
                 textC(c, String.valueOf(ids.isEmpty() ? 0 : ids.size()), cx, cy - 4 * dp, 19 * dp, 0xFFFFFFFF);
                 textC(c, "后台", cx, cy + 14 * dp, 9 * dp, 0xFF9DB6D8);
@@ -420,6 +453,8 @@ public class HudService extends Service {
             c.drawCircle(ccx, ccy, cs / 2f, line);
             textC(c, "×", ccx, ccy, 14 * dp, 0xFFB9C2CF);
 
+            drawMute(c, muteX(), hh / 2f, muted);
+
             Bitmap bm = frame;
             if (bm != null && !bm.isRecycled()) {
                 src.set(0, 0, bm.getWidth(), bm.getHeight());
@@ -433,8 +468,41 @@ public class HudService extends Service {
             dst.set(0, H - fh, W, H);
             c.drawRoundRect(dst, 14 * dp, 14 * dp, fill);
             c.drawRect(0, H - fh, W, H - fh + 16 * dp, fill);
-            String tip = ids.isEmpty() ? "-" : (label() + " · 点=点击 拖=滑动");
-            textC(c, tip, W / 2f, H - fh / 2f, 9 * dp, 0xFF7E8794);
+            String tip = ids.isEmpty() ? "-" : (label() + " · 点=点击 拖=滑动" + (muted ? " · 静音" : ""));
+            textC(c, tip, W / 2f, H - fh / 2f, 9 * dp, muted ? 0xFFFFB08A : 0xFF7E8794);
+        }
+
+        /** 静音按钮在顶栏的位置（在关闭按钮左边）。 */
+        float muteX() {
+            return getWidth() - 51 * dp;
+        }
+
+        /** 手绘喇叭：静音时红色 + 叉，开启时绿色 + 声波。 */
+        void drawMute(Canvas c, float cx, float cy, boolean off) {
+            float u = 1.45f * dp;
+            fill.setColor(off ? 0x33FF9F6B : 0x339BE29B);
+            c.drawCircle(cx, cy, 13 * dp, fill);
+            Path p = new Path();
+            p.moveTo(cx - 7 * u, cy - 2.1f * u);
+            p.lineTo(cx - 3.4f * u, cy - 2.1f * u);
+            p.lineTo(cx + 0.2f * u, cy - 5.4f * u);
+            p.lineTo(cx + 0.2f * u, cy + 5.4f * u);
+            p.lineTo(cx - 3.4f * u, cy + 2.1f * u);
+            p.lineTo(cx - 7 * u, cy + 2.1f * u);
+            p.close();
+            fill.setColor(off ? 0xFFFF8A66 : 0xFF9BE29B);
+            c.drawPath(p, fill);
+            if (off) {
+                line.setStrokeWidth(1.7f * dp);
+                line.setColor(0xFFFF8A66);
+                c.drawLine(cx + 2.4f * u, cy - 3.2f * u, cx + 6.4f * u, cy + 3.2f * u, line);
+                c.drawLine(cx + 6.4f * u, cy - 3.2f * u, cx + 2.4f * u, cy + 3.2f * u, line);
+            } else {
+                line.setStrokeWidth(1.4f * dp);
+                line.setColor(0xFF9BE29B);
+                c.drawArc(new RectF(cx - 3.5f * u, cy - 4.6f * u, cx + 5.5f * u, cy + 4.6f * u), -52, 104, false, line);
+                c.drawArc(new RectF(cx - 1.2f * u, cy - 2.4f * u, cx + 3.0f * u, cy + 2.4f * u), -52, 104, false, line);
+            }
         }
 
         String label() {
@@ -486,6 +554,13 @@ public class HudService extends Service {
                     int[] sz = curSize();
                     int bh = (int) ((getWidth()) * (sz[1] / (float) sz[0]));
                     if (y < hh) {
+                        // 静音按钮（关闭钮左边）：点一下切换，状态先本地翻转，再让 daemon 确认
+                        if (x > getWidth() - 64 * dp && x < getWidth() - 36 * dp) {
+                            muted = !muted;
+                            invalidate();
+                            svc.fireAudio(muted ? "mute" : "unmute");
+                            return true;
+                        }
                         if (x > getWidth() - 34 * dp) {
                             expanded = false;
                             svc.applySize(false);

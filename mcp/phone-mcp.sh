@@ -597,7 +597,8 @@ call_tool() {
             _n=$("$jq" -r '.count // 1' "$work/text" 2>/dev/null)
             _slot=$("$jq" -r '.slot // 1' "$work/text" 2>/dev/null)
             _body=$(cat "$work/text")
-            printf 'background screen #%s ready (%s active; system display id %s). Pass display=%s to phone_launch / phone_ui / phone_tap / phone_swipe / phone_click / phone_input / phone_key / phone_screenshot / phone_batch. The main screen stays yours; a floating bubble appears there (its number is the screen count) and opens a live, tappable view.\n%s\n' "${_slot:-1}" "${_n:-1}" "${CUR_DISPLAY:-0}" "${CUR_DISPLAY:-0}" "$_body" > "$work/text"
+            _am=$("$jq" -r 'if (.audio.mute // true) then " muted" else " sound on" end' "$work/text" 2>/dev/null)
+            printf 'background screen #%s ready (%s active; system display id %s;%s). Pass display=%s to phone_launch / phone_ui / phone_tap / phone_swipe / phone_click / phone_input / phone_key / phone_screenshot / phone_batch. The main screen stays yours; a floating bubble appears there (its number is the screen count) and opens a live, tappable view.\n%s\n' "${_slot:-1}" "${_n:-1}" "${CUR_DISPLAY:-0}" "${_am:- muted}" "${CUR_DISPLAY:-0}" "$_body" > "$work/text"
             audit true 0
             reply_text false
           else
@@ -639,6 +640,18 @@ call_tool() {
           fi
           ;;
       esac
+      return
+      ;;
+    phone_audio)
+      valid 'type=="object" and ((keys-["action"])|length==0) and (.action as $a|["toggle","mute","unmute","status"]|index($a)!=null)' || { reject 'action=toggle|mute|unmute|status.'; return; }
+      _aa=$(printf '%s\n' "$arguments" | "$jq" -r '.action')
+      if ui_call_retry "audio $_aa"; then
+        audit true 0
+        reply_text false
+      else
+        audit false 0
+        reply_text true
+      fi
       return
       ;;
     phone_assert)
@@ -1469,6 +1482,7 @@ while IFS= read -r line; do
           tool("phone_ui";"Read the visible UI as ONE LINE PER NODE (compact text): header w/h/sw/sh/pkg/snap/ver/n/state/tree, then `@e12 TextView \"搜索\" @38,874 169x253 click` — stable node ref, short class, text (or description), id=<resource-id without package prefix>, @x,y WxH in IMAGE pixels, then flags click/edit/focus/scroll/disabled. Header report state=normal|blank|loading|protected|needs_human and tree=adequate|partial|unusable — when state=needs_human STOP and report; when tree=partial/unusable take one screenshot. Node refs (@eN) stay the same across snapshots while the element keeps its role+text+id, so a ref from an earlier phone_ui still works; the same id is accepted by phone_click node_id. Use format=\"json\" for the raw tree (debugging, ~6x bigger). Pass display N to read a background virtual display created with phone_display.";schema({format:{type:"string",enum:["text","json"]},display:{type:"integer",minimum:0,maximum:64}};[]);true),
           tool("phone_screenshot";"Capture the display. Main screen is captured normally; for a background virtual display pass display=N (served from the daemon frame reader, because screencap cannot read virtual displays). Served as JPEG by default; format png for lossless. Coordinates match phone_ui image pixels either way.";schema({format:{type:"string",enum:["jpeg","png"]},quality:{type:"integer",minimum:40,maximum:100},display:{type:"integer",minimum:0,maximum:64}};[]);true),
           tool("phone_display";"Background screen (virtual display) control. action=create starts another hidden 1080x2404 display with its own focus (the owner keeps using the phone; their apps stay on the main screen) and returns its display id; run the app with phone_launch display=N. You may create up to 4 displays in parallel (e.g. one per app or per sub-task); action=status lists them with their ids and age; action=destroy with display=N releases that one, without display=N it releases all. action=hud on|off|toggle starts or stops the floating bubble on the main screen (name=toggle by default) — it shows the active screens and opens a live, tappable view of them. Use display=N on phone_ui/phone_tap/phone_swipe/phone_click/phone_input/phone_key/phone_screenshot/phone_batch to work on a specific screen.";schema({action:{type:"string",enum:["create","destroy","status","list","hud"]},display:{type:"integer",minimum:0,maximum:64},slot:{type:"integer",minimum:0,maximum:4},name:{type:"string"},width:{type:"integer",minimum:360,maximum:2160},height:{type:"integer",minimum:640,maximum:3840},dpi:{type:"integer",minimum:120,maximum:640}};["action"]);false),
+          tool("phone_audio";"Background-screen audio. The virtual screens are MUTED BY DEFAULT: while any screen exists the media stream is forced to 0 and restored after the last one is destroyed. action=toggle|mute|unmute flips it (the floating panel has a speaker button for the same thing); action=status reports mute/muted/volume. Android has no per-display volume API, so this mutes the media stream: an app playing on the MAIN screen is silenced too. Raising the volume by hand unmutes automatically.";schema({action:{type:"string",enum:["toggle","mute","unmute","status"]}};[]);true),
           tool("phone_assert";"Verify a result against the CURRENT screen with plain rules instead of trusting the model summary. conditions is a |-separated list of k=v: text=<substring that must be visible>, absent=<substring that must NOT be visible>, package=<expected foreground package prefix>, state=<normal|blank|needs_human>, quality=<adequate|partial|unusable>. Returns pass true/false, per-condition ok, and the screen text as evidence. Use it right before reporting completion (e.g. text=已添加).";schema({conditions:{type:"string"},display:{type:"integer",minimum:0,maximum:64}};["conditions"]);true),
           tool("phone_replay";"Replay a recorded action route WITHOUT the model: every step is checked first (foreground package + anchor text), and the run stops at the first mismatch so you can take over. Routes are recorded automatically while you work (routes/last.jsonl) and can be saved under a name. action=run route=last|<name> executes it; action=save name=xxx copies the last route; action=list|show|clear manages them. Use it for repeated fixed paths (open a page, scroll N screens, read a list): the replay costs no model calls. It never performs irreversible steps it cannot verify: if an anchor is missing it stops and tells you where.";schema({action:{type:"string",enum:["run","save","list","show","clear"]},route:{type:"string"},name:{type:"string"},display:{type:"integer",minimum:0,maximum:64}};["action"]);false),
           tool("phone_wake";"Wake the screen, dismiss the keyguard and return the current UI tree. Call this first when phone_ui fails with no active UI root or the screen may be off.";schema({};[]);false),

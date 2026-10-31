@@ -21,6 +21,9 @@
   #v{width:100%;max-width:920px;border-radius:12px;background:#000;display:block}
   #bar{padding:4px 10px 14px;color:#7f8794;font-size:12px;text-align:center}
   .bad{color:#ff8b8b}
+  #vol{padding:4px 10px;border-radius:9px;font-size:12px;border:1px solid #2c313a;
+    background:#22262e;color:#9ad3a0;cursor:pointer;user-select:none}
+  #vol.off{background:#3a2a22;border-color:#5a3a2c;color:#ffb08a}
 </style>
 </head>
 <body>
@@ -28,6 +31,7 @@
   <h1>后台屏实况</h1>
   <div class="tabs" id="tabs"><span class="tab">…</span></div>
   <span class="sp"></span>
+  <span id="vol" title="后台屏静音开关">有声</span>
   <span class="hint" id="hint">点=点击 拖=滑动</span>
 </header>
 <div id="stage"><img id="v" alt="等待画面"></div>
@@ -60,10 +64,21 @@ function refresh(){
   }).catch(function(e){ setBar('取帧失败：' + e.message, true); });
 }
 
+var vol = document.getElementById('vol');
+function setVol(mute){
+  vol.textContent = mute ? '静音' : '有声';
+  vol.className = mute ? 'off' : '';
+}
+vol.onclick = function(){
+  fetch('/audio?action=toggle&t=' + Date.now()).then(function(r){ return r.json(); })
+    .then(function(d){ setVol(!!d.mute); }).catch(function(){});
+};
+
 function loadTabs(){
   fetch('/status?t=' + Date.now()).then(function(r){ return r.json(); }).then(function(d){
     var list = (d && d.displays) || [];
     lastList = list;
+    if (d && d.audio) setVol(!!d.audio.mute);
     if (!list.length){
       tabs.innerHTML = '<span class="tab">没有后台屏</span>';
       setBar('当前没有运行中的后台屏', true);

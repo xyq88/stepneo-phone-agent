@@ -38,11 +38,12 @@
 | 工具 | 参数 | 说明 |
 |---|---|---|
 | `phone_display` | `action`=create\|destroy\|status\|list\|hud, `width`,`height`,`dpi`, `name`, `slot`, `display` | 建/销屏（最多 4 块）。`destroy slot=2` 按「第几块」销，`destroy` 不带参数销全部；`hud on/off/toggle` 起停主屏悬浮球 |
+| `phone_audio` | `action`=toggle\|mute\|unmute\|status | 后台屏静音。**默认开**：有屏时媒体音量压到 0，屏全销毁自动还原；面板喇叭按钮 / 网页 `/view` 的「静音」按钮是同一个开关 |
 
 创建后返回：
 
 ```
-background screen #2 ready (2 active; system display id 44).
+background screen #2 ready (2 active; system display id 44; muted).
 Pass display=44 to phone_launch / phone_ui / phone_tap / ...
 ```
 
@@ -76,3 +77,18 @@ phone_batch   {display: 47, steps: [
 phone_assert  {display: 47, conditions: "text=热门|package=tv.danmaku.bili"}
 phone_display {action: destroy, slot: 1}
 ```
+
+## 后台屏静音（phone_audio）
+
+```text
+phone_audio {action: status}   → {"mute":true,"muted":true,"volume":0,"max":60,"prev":2,"screens":1}
+phone_audio {action: unmute}   → volume 还原成 prev（这里是 2）
+phone_audio {action: toggle}   → 翻转
+```
+
+规则：
+
+- 默认 `mute=true`；**只要有后台屏存在**就把媒体流压到 0，最后一块销毁时自动还原；
+- 手动按音量键（或别的应用把音量调上来）会自动解除静音，不会跟你抢音量；
+- 这是**媒体流级别**的静音。Android 没有按屏/按应用静音的公开接口（见 `docs/pitfalls.md`），
+  所以静音期间主屏上放的音乐也会一起没声。

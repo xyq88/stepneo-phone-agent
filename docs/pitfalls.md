@@ -107,3 +107,27 @@ ROM 也不会开机执行 `/data/local/tmp` 下脚本。
 
 **现状**：已知限制。文字输入走 `phone_input`（无障碍 SET_TEXT，不弹键盘）即可绕过；
 面板上暂时不支持打字。
+
+## 13. 想「只让后台屏没声」——五条路都是死路
+
+需求很自然：后台屏跑视频别出声，主屏的歌照放。实测把五条看起来最像的路都试了一遍，
+结论是 **Android 16 上 shell 身份做不到按屏 / 按应用静音**，只能压整个媒体流。
+
+| 尝试 | 结果 |
+|---|---|
+| `VirtualDisplay` 创建时带音频参数 | `DisplayManager.createVirtualDisplay` 没有音频参数；虚拟屏的 App 走默认输出设备，和主屏混在一起 |
+| `cmd appops set <pkg> PLAY_AUDIO ignore` | op 存在、能设置、`dumpsys appops` 也能看到，但 **AudioService 不执行**：设完 `dumpsys audio` 里播放器的 `mutedState` 仍是 `none`，声音照出 |
+| `MediaController.setVolumeTo(0)`（按媒体会话静音） | 只对 `PLAYBACK_TYPE_REMOTE`（投屏）有效；本地播放的 `PlaybackInfo` 明确不支持调音量，调用无效 |
+| `cmd audio ...` | 没有这个 shell 命令实现，`cmd audio -h` 输出为空 |
+| AudioFlinger 的 `MULTI_APP_VOLUME` | 这台 ROM 的 AudioFlinger 编了 per-app volume（`mAppVolumeEnabled: true`），但没有对外接口，shell 摸不到 |
+
+**所以最终做法**：`AudioManager.setStreamVolume(STREAM_MUSIC, 0)` —— 全局媒体流。
+
+工程上补了三件事让它不烦人：
+
+1. **只跟后台屏联动**：有屏才压 0，最后一块销毁时还原成压之前的音量（`prev`）；
+2. **不抢用户的音量**：静音期间如果检测到音量被调上来（音量键 / 别的应用），
+   1.5 秒后仍不为 0 就自动解除静音，保留用户设的值，不还原成旧值；
+3. 面板喇叭按钮 / 网页按钮 / `phone_audio` 三个入口共用同一套状态，不会各说各话。
+
+**代价**：静音期间主屏上播放的音乐也会一起静音。这是 API 限制，不是实现偷懒。

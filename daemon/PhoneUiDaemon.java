@@ -11,6 +11,7 @@ import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
+import android.media.AudioManager;
 import android.media.Image;
 import android.media.ImageReader;
 import android.os.Bundle;
@@ -208,6 +209,10 @@ public final class PhoneUiDaemon {
         } catch (Throwable t) {
             System.err.println("task http failed: " + t);
         }
+        // 后台屏静音巡检（默认开）
+        try {
+            startAudioWatch();
+        } catch (Throwable ignored) { }
 
         while (true) {
             Socket socket = null;
@@ -229,6 +234,114 @@ public final class PhoneUiDaemon {
                 }
             }
         }
+    }
+
+    // ======================================================================
+    // 后台屏静音：Android 没有「按屏静音」的公开接口，唯一可靠做法是把媒体流压低
+    // ======================================================================
+
+    /** 用户意图：后台屏不出声。默认开。 */
+    static volatile boolean AUDIO_MUTE = true;
+    /** 当前媒体流是否已被我们压到 0。 */
+    static volatile boolean AUDIO_APPLIED = false;
+    /** 压 0 之前的音量，恢复时还原；-1 表示没有记录。 */
+    static volatile int AUDIO_PREV = -1;
+    /** 最近一次我们自己把音量改成 0 的时间，用来区分「用户手动调音量」。 */
+    static volatile long AUDIO_SET_AT = 0;
+    static volatile AudioManager AM = null;
+
+    private static AudioManager audioManager() {
+        if (AM != null) return AM;
+        try {
+            if (appContext == null) return null;
+            AM = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
+        } catch (Throwable ignored) { }
+        return AM;
+    }
+
+    /** 把媒体流压到 0（mute=true）或还原到压之前的值（mute=false）。 */
+    private static synchronized void audioApplyLocked(boolean mute) {
+        AudioManager am = audioManager();
+        if (am == null) return;
+        try {
+            int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (mute) {
+                if (!AUDIO_APPLIED) AUDIO_PREV = cur;
+                if (cur != 0) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+                    AUDIO_SET_AT = System.currentTimeMillis();
+                }
+                AUDIO_APPLIED = true;
+            } else {
+                if (AUDIO_APPLIED) {
+                    int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    int back = AUDIO_PREV;
+                    if (back <= 0 || back > max) back = Math.max(1, max / 3);
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, back, 0);
+                    AUDIO_PREV = -1;
+                }
+                AUDIO_APPLIED = false;
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private static JSONObject audioStatus() throws Exception {
+        AudioManager am = audioManager();
+        int vol = -1, max = -1;
+        try {
+            if (am != null) {
+                vol = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            }
+        } catch (Throwable ignored) { }
+        return new JSONObject()
+                .put("mute", AUDIO_MUTE)          // 开关：后台屏是否静音
+                .put("muted", AUDIO_APPLIED && vol == 0)   // 现在是否真的没声
+                .put("volume", vol).put("max", max)
+                .put("prev", AUDIO_PREV)
+                .put("screens", BGS.size());
+    }
+
+    /** 静音只跟「有没有后台屏」联动：有屏才压 0，屏全没了自动还原。 */
+    private static void startAudioWatch() {
+        Thread t = new Thread(new Runnable() {
+            public void run() {
+                while (true) {
+                    try {
+                        boolean want = AUDIO_MUTE && !BGS.isEmpty();
+                        if (want && !AUDIO_APPLIED) {
+                            audioApplyLocked(true);
+                        } else if (!want && AUDIO_APPLIED) {
+                            audioApplyLocked(false);
+                        } else if (want && AUDIO_APPLIED) {
+                            AudioManager am = audioManager();
+                            int cur = am == null ? 0 : am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                            // 已被音量键/别的应用调回来：1.5s 后仍不为 0，视为用户想听声音 → 自动解除静音
+                            if (cur > 0 && System.currentTimeMillis() - AUDIO_SET_AT > 1500) {
+                                AUDIO_MUTE = false;
+                                AUDIO_APPLIED = false;
+                                AUDIO_PREV = -1;
+                            }
+                        }
+                    } catch (Throwable ignored) { }
+                    sleepQuiet(700);
+                }
+            }
+        }, "audio-watch");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static JSONObject audioCmd(String rest) throws Exception {
+        String a = rest == null ? "" : rest.trim();
+        int i = a.indexOf(' ');
+        if (i > 0) a = a.substring(0, i);            // 兼容 "audio on 之类" 的多余参数
+        if (a.equals("mute") || a.equals("on")) AUDIO_MUTE = true;
+        else if (a.equals("unmute") || a.equals("off")) AUDIO_MUTE = false;
+        else if (a.equals("toggle")) AUDIO_MUTE = !AUDIO_MUTE;
+        // 立刻生效，不等 700ms 的巡检
+        audioApplyLocked(AUDIO_MUTE && !BGS.isEmpty());
+        return audioStatus();
     }
 
     private static String esc(String s) {
@@ -320,6 +433,9 @@ public final class PhoneUiDaemon {
                 return displayStatus();
             }
             return displayStatus();
+        }
+        if (cmd.equals("audio")) {
+            return audioCmd(rest);
         }
         if (cmd.equals("shot")) {
             int displayId = 0;
@@ -1515,6 +1631,7 @@ public final class PhoneUiDaemon {
         BGS.put(id, b);
         startPump(b);
         hudAuto();
+        audioApplyLocked(AUDIO_MUTE);          // 新屏立刻静音（默认开），不等巡检
         return displayStatus().put("created", id).put("slot", slot).put("name", label);
     }
 
@@ -1538,8 +1655,10 @@ public final class PhoneUiDaemon {
             gone.put(k);
         }
         hudAuto();
+        audioApplyLocked(AUDIO_MUTE && !BGS.isEmpty());   // 屏全没了就把声音还回去
         return new JSONObject().put("destroyed", gone)
-                .put("active", !BGS.isEmpty()).put("count", BGS.size());
+                .put("active", !BGS.isEmpty()).put("count", BGS.size())
+                .put("audio", audioStatus());
     }
 
     private JSONObject displayStatus() throws Exception {
@@ -1563,6 +1682,7 @@ public final class PhoneUiDaemon {
                 .put("count", BGS.size())
                 .put("display", first)
                 .put("displays", arr)
+                .put("audio", audioStatus())
                 .put("hud", hudOn)
                 .put("width", this.screenWidth)
                 .put("height", this.screenHeight)
@@ -1908,6 +2028,14 @@ public final class PhoneUiDaemon {
                 }
                 out = html.getBytes(StandardCharsets.UTF_8);
                 ctype = "text/html; charset=utf-8";
+            } else if (path.startsWith("/audio")) {
+                // 悬浮球面板的静音按钮走这里：/audio?action=toggle|mute|unmute|status
+                try {
+                    out = audioCmd(qStr(q, "action", "status")).toString().getBytes(StandardCharsets.UTF_8);
+                } catch (Throwable t) {
+                    out = ("{\"ok\":false,\"error\":\"" + esc(String.valueOf(t.getMessage())) + "\"}")
+                            .getBytes(StandardCharsets.UTF_8);
+                }
             } else if (path.startsWith("/input")) {
                 out = handleInput(q).getBytes(StandardCharsets.UTF_8);
             } else {
@@ -1944,6 +2072,7 @@ public final class PhoneUiDaemon {
                 return new JSONObject().put("ok", true)
                         .put("status", readText(TASK_DIR + "/status.txt").trim())
                         .put("displays", arr)
+                        .put("audio", audioStatus())
                         .put("hud", hudOn).toString();
             }
             if (path.startsWith("/result")) {

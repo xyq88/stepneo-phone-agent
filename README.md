@@ -6,15 +6,15 @@
 > 全部基于 **adb shell 身份（uid 2000）**，不需要 root、不需要 Shizuku、不需要安装 Xposed。
 > 原生适配：StepX Neo（PZ261A / StepOS，Android 16），其他 Android 11+ 机型理论上通用。
 
-| 悬浮球（收起，球上数字 = 后台屏数量） | 面板展开（实时画面 + 直接操作后台屏） |
-|---|---|
-| ![悬浮球](docs/images/bubble.jpg) | ![面板](docs/images/panel.jpg) |
+| 悬浮球（收起，球上数字 = 后台屏数量） | 面板展开（实时画面 + 直接操作后台屏） | 默认静音（喇叭变红，底栏带「静音」） |
+|---|---|---|
+| ![悬浮球](docs/images/bubble.jpg) | ![面板](docs/images/panel.jpg) | ![静音](docs/images/panel-muted.jpg) |
 
 ```
          ┌─────────────── 电脑/Mac ───────────────┐        ┌──────────── 手机 ────────────┐
  任务文本 │  scripts/deploy.sh   daemon/build.sh   │  adb   │  sdcard-watcher.sh (shell)   │
  ────────▶│  mcp/phone-mcp.sh  ◀──────────────────┼───────▶│    ├─ 读 cmd.txt              │
-         │   （21 个 phone_* 工具）               │  stdio │    ├─ opencode run（本地模型）│
+         │   （22 个 phone_* 工具）               │  stdio │    ├─ opencode run（本地模型）│
          │  bridge/phone-remote-mcp.py（反向）     │        │    ├─ 调 phone_* 工具         │
          └───────────────────────────────────────┘        │    └─ 写 result.txt           │
                                                           │  PhoneUiDaemon (app_process) │
@@ -29,6 +29,7 @@
 
 - **后台执行**：任务跑在一块隐藏的虚拟屏上，你的主屏（微信、短视频、游戏）不受影响，最多可同时开 4 块。
 - **看得见、点得着**：主屏悬浮球显示当前有几块屏，点开就是实时画面（约 20fps），可以直接在面板上点按/滑动操作那块屏。
+- **默认静音**：只要有后台屏在跑，媒体音量就被压到 0（面板右上角喇叭图标一键开关，底栏显示「静音」）；屏全销毁后自动还原成原来的音量。手动按音量键可随时解除。
 - **不靠坐标猜**：把无障碍树压成「一行一节点」的紧凑文本，动作后立刻回传结构化效果（`done / small_change / no_effect / place_changed`）。
 - **跨轮稳定的元素编号**：`@e12` 在同 App、位置没大变的条件下跨快照沿用，不用每步重新认。
 - **固定路径零模型重放**：录一遍动作，之后 `phone_replay` 直接跑，逐步核对包名 + 锚点文字，对不上就停。
@@ -99,7 +100,7 @@ adb shell cmd appops set com.phoneai.hud SYSTEM_ALERT_WINDOW allow
 
 之后只要有后台屏，主屏上就会出现悬浮球；任务结束自动消失。
 
-## 工具一览（21 个）
+## 工具一览（22 个）
 
 | 工具 | 作用 |
 |---|---|
@@ -114,6 +115,7 @@ adb shell cmd appops set com.phoneai.hud SYSTEM_ALERT_WINDOW allow
 | `phone_batch` | 一次调用执行 1..30 个动作，末尾统一回传界面 |
 | `phone_dismiss` | 关弹窗/返回（多种策略，可预演） |
 | `phone_display` | 建/销后台屏（最多 4 块，按「第几块」编号）、开关悬浮球 |
+| `phone_audio` | 后台屏静音开关（toggle/mute/unmute/status），默认开 |
 | `phone_assert` | 规则核实屏幕内容（text/package/state/quality） |
 | `phone_replay` | 录制→零模型重放固定路径（run/save/list/show/clear） |
 | `phone_ocr` / `phone_ocr_system` / `phone_py` | OCR 与 python 桥（可选，需容器） |
@@ -139,6 +141,7 @@ adb shell cmd appops set com.phoneai.hud SYSTEM_ALERT_WINDOW allow
 - 面板上点按/滑动有 150–250ms 的 `input` 进程开销，不是手感级。
 - 后台屏同样受 `FLAG_SECURE` 限制（画面全黑，状态会给 `protected`）。
 - `phone_ocr` / `phone_py` 依赖手机上的 Linux 容器（StepX 特有），其他机型会返回 `not reachable`。
+- 静音是**媒体流级别**的：Android 没有按屏/按应用静音的公开接口，所以后台屏静音期间，主屏上放的音乐也会被一起静音（面板里点一下喇叭即可恢复）。
 
 ## 许可
 
