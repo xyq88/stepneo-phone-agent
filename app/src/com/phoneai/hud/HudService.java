@@ -43,6 +43,8 @@ public class HudService extends Service {
     static final String BASE = "http://127.0.0.1:19086";
     static final String CH = "phoneai_hud";
 
+    static final String PREF = "hud_layout";
+    private android.content.SharedPreferences prefs;
     private WindowManager wm;
     private HudView view;
     private WindowManager.LayoutParams lp;
@@ -61,6 +63,18 @@ public class HudService extends Service {
     public void onCreate() {
         super.onCreate();
         density = getResources().getDisplayMetrics().density;
+        // 上次调过的尺寸/位置要留着，否则每次重启都回到默认
+        try {
+            prefs = getSharedPreferences(PREF, MODE_PRIVATE);
+            int w = prefs.getInt("w", 0);
+            if (w > 0) panelW = w;
+            int px = prefs.getInt("x", Integer.MIN_VALUE);
+            int py = prefs.getInt("y", Integer.MIN_VALUE);
+            if (px != Integer.MIN_VALUE && py != Integer.MIN_VALUE) {
+                panelX = px;
+                panelY = py;
+            }
+        } catch (Throwable ignored) { }
         startForeground();
         showBall();
         poller = new Thread(new Runnable() {
@@ -124,6 +138,20 @@ public class HudService extends Service {
     }
 
     /** 真实屏幕尺寸：getDisplayMetrics() 给的是可用区（2184），比屏幕矮 220px。 */
+    /** 把当前尺寸/位置写盘，下次打开照此还原。 */
+    void persistLayout() {
+        if (prefs == null) return;
+        try {
+            android.content.SharedPreferences.Editor e = prefs.edit();
+            if (panelW > 0) e.putInt("w", panelW);
+            if (panelX >= 0 && panelY >= 0) {
+                e.putInt("x", panelX);
+                e.putInt("y", panelY);
+            }
+            e.apply();
+        } catch (Throwable ignored) { }
+    }
+
     /** 面板宽度可调（右下角拖）。太窄了看不清画面，所以下限 35% 屏宽。 */
     void setPanelWidth(int w) {
         int[] ssz = screenSize();
@@ -193,7 +221,7 @@ public class HudService extends Service {
             int topIn = box[2], botIn = box[3];
             int availH = sh - topIn - botIn;
             // 宽度优先：宽度定了，画面高度不够就裁掉底部（不再为了塞下高度去缩宽度）
-            int w = panelW > 0 ? panelW : (int) (sw * 0.97f);   // 比最初的 872 宽约 20%
+            int w = panelW > 0 ? panelW : (int) (sw * 0.50f);   // 第一次打开：半屏宽
             int imgH = (int) (w * aspect);
             int maxImgH = Math.max((int) (120 * density), availH - chrome);
             int bodyH = Math.min(imgH, maxImgH);
@@ -755,12 +783,14 @@ public class HudService extends Service {
                         // 导致松手后仍留着「撑到手指」的多余高度（底栏不往上收）
                         svc.panelW = resizeWant;
                         svc.applySize(true);
+                        svc.persistLayout();   // 记住这次调的大小
                         return true;
                     }
                     // 拖动结束：不要当成点标签/关闭
                     if (dragBar && moving) {
                         moving = false;
                         dragBar = false;
+                        svc.persistLayout();   // 记住位置
                         return true;
                     }
                     dragBar = false;
