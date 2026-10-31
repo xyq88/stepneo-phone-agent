@@ -160,3 +160,16 @@ ROM 也不会开机执行 `/data/local/tmp` 下脚本。
 3. 面板高过屏幕（底栏和缩放把柄会被裁到屏外，必须先把手柄移到顶栏才安全）。
 
 代码里对应 `applySize()`：`bodyH = min(w × aspect, availH - chrome)`，绘制时 `src` 按比例裁、`dst` 用可见高度，点击映射仍按顶部对齐计算的 `sc = W / sz[0]`，所以坐标不会错位。
+
+## 16. `display` 参数上限写死 64，屏 id 涨过去后整个任务瞎掉
+
+**症状**：任务日志里出现「The background display tool hit an ID-range limit, so I'll continue on the main screen」，
+模型开始在**主屏**上操作；悬浮球面板一直「等待画面…」（后台屏上确实没有 App 在跑）。
+
+**根因**：`displayId` 由 `DisplayManager` 全局自增、不回收（跑一天就过 64）。而 `mcp/phone-mcp.sh` 里
+15 处校验写的是 `integer_between(0;64)`、6 处 schema 写的是 `maximum:64`。屏 id 一旦变成 65/66，
+`phone_launch display=65` / `phone_ui display=65` 全部被参数校验拒掉，模型只能退回主屏。
+
+**修法**：上限改到 `4095`（`integer_between(0;4095)` / `maximum:4095`）。
+
+**教训**：任何「系统自增且不回收」的 id 都别写死上界；参数校验失败要能被模型看见（这次是 `isError` 但模型理解成"工具坏了"）。
