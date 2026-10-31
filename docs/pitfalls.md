@@ -1,0 +1,109 @@
+# 踩过的坑
+
+按「症状 → 原因 → 解法」记，都是真机上撞出来的。
+
+## 1. `app_process` 开不了任何窗口
+
+**症状**：用 shell 身份加悬浮窗，`wm.addView` 抛
+`IllegalStateException: Unknown pid=NNNN uid=2000`，`TYPE_APPLICATION_OVERLAY` / `TYPE_TOAST` 全不行。
+
+**原因**：调用栈顶在 `com.android.server.wm.Session.<init>`（ROM 定制过），
+要求在 `openSession` 时调用方是 AMS 登记过的进程；`app_process` 不是。
+
+**解法**：窗口只能由**真实 App 进程**开。所以悬浮球做成 12KB 的 APK（`app/`），
+daemon 只负责 `am start-foreground-service` / `am stopservice`。
+
+## 2. 通知也发不出去
+
+**症状**：`NotificationManager.notify` 报
+`SecurityException: Caller android:2000 cannot post for pkg com.android.shell`。
+
+**原因**：`createPackageContext("com.android.shell")` 拿到的 Context，`getOpPackageName()` 仍是 `android`。
+
+**补充**：`cmd notification post` 能发，但**点击意图**被拒（`getIntentSender ... not allowed to send as package android`），
+而且 `cmd notification` 没有 cancel 子命令——所以通知做不出「可点、可撤」的指示器。
+发出去的测试通知只能用 `input swipe` 在通知栏里划掉。
+
+## 3. `adb push` 不会触发任务
+
+**症状**：`adb push task.txt cmd.txt` 之后 watcher 毫无反应。
+
+**原因**：`adb push` 会保留本地文件的 mtime，watcher 只认「mtime 变新」。
+
+**解法**：用 base64 通道写：
+
+```bash
+B64=$(base64 -i task.txt | tr -d '\n')
+adb shell "echo '$B64' | base64 -d > /sdcard/Documents/PhoneAI/cmd.txt"
+```
+
+## 4. 重启后执行器全没了
+
+**原因**：watcher / UI daemon 是 `app_process`（uid 2000），没有 root，注册不了 `BOOT_COMPLETED`，
+ROM 也不会开机执行 `/data/local/tmp` 下脚本。
+
+**解法**：`scripts/phoneai-up.sh` 一键拉起（幂等）+ `doctor.sh` 体检。
+⚠️ **别删 `tmp/watcher.pid` 再拉起**——会绕过单实例守护起出两个执行器。
+
+## 5. 虚拟屏的树里全是空容器
+
+**症状**：B 站页面 300 个节点里绝大多数是「无文字 + 铺满整屏」的 `View`，模型被淹没只好改用截图。
+
+**解法**：daemon 侧过滤「空文字 + 无 resource_id + 非 scrollable + 面积 > 50% 屏」；
+`ui_compact` 也不输出宽度 ≥ 85% 屏的无文字 clickable 容器。300 → 78 节点（有文字 42）。
+
+## 6. 树质量判据太激进
+
+**症状**：某次任务 600s 超时，49 次调用里 20 次截图。
+
+**原因**：B 站周榜是 WebView，文字占比天然低，被判 `partial` 后提示「take a screenshot」，
+模型把整条任务切成 swipe+截图循环。
+
+**解法**：判据放宽成「有 4 个以上带文字元素就算 adequate，只有空树才 unusable」；
+`partial` 的提示改成「id 仍有效，缺一段文字就 OCR 一次，别整条切截图」。
+
+## 7. 切屏点了没反应（要多点几次）
+
+**症状**：悬浮球面板上点标签，明明点了却停在原来那块屏。
+
+**原因**：`setData()` 里 `if (sel > 0) selDisplay = sel;` 每帧回包都覆盖用户选择，
+50ms 内一张**旧屏的在途帧**回来就把刚切的标签顶回去了。
+
+**解法**：选中态只在未初始化时跟随服务端；丢弃 `sel != selDisplay` 的迟到帧。
+
+## 8. 面板刚打开是「等待画面…」
+
+**原因**：为了省电，没人看的时候不拷贝帧；但**静态页面不会再产生新帧**，
+把已产生的帧丢掉之后就永远没有画面了。
+
+**解法**：空闲时每秒仍留一张底片；首次请求最多等 400ms 让取帧线程抓一帧。
+
+## 9. 脚本里 `case` 分支漏了 `return`
+
+**症状**：`phone_replay` / `phone_display` 调用后返回 `Unknown tool`，明明执行成功了。
+
+**原因**：`phone-mcp.sh` 里有两个 `case "$name" in`（第一个做校验、第二个执行）。
+加在**第一个** case 的分支如果只 `reply_text` 不 `return`，会继续落到第二个 case 的 `*`，
+用 "Unknown tool" 覆盖掉刚写好的结果。
+
+**解法**：凡是在第一个 case 里完整处理并回复的分支，末尾必须 `return`。
+
+## 10. 抓树太快，拿到的是上一屏
+
+**症状**：HOME 之后 `next_ui` 里还是旧 App。
+
+**解法**：动作后先 `waitchange <ver>` 再抓；等不到也照抓，让 `ver` 自己说明。
+
+## 11. `FLAG_SECURE` 页面永远全黑
+
+**症状**：某些页面（支付、部分视频）截图全黑。
+
+**解法**：取帧时 24×24 采样判全黑（99.5% 点每通道 ≤8）→ `state=protected`，
+提示模型别猜，改为读节点树或停下来报告。
+
+## 12. 后台屏上聚焦输入框，键盘弹到主屏
+
+**原因**：虚拟屏没有设 `setDisplayImePolicy(displayId, LOCAL)`，输入法跟着主屏的焦点走。
+
+**现状**：已知限制。文字输入走 `phone_input`（无障碍 SET_TEXT，不弹键盘）即可绕过；
+面板上暂时不支持打字。

@@ -1,0 +1,32 @@
+文件管理器 -> com.stepos.filemanager
+下载/Download -> com.android.providers.downloads.ui
+文件(系统文档) -> com.android.documentsui
+设置 -> com.android.settings
+壁纸/系统自定义 -> com.stepos.wallpapersetting（无桌面图标，必须用 component 启动）
+计算器 -> com.stepos.calculator
+QQ -> com.tencent.mobileqq
+夸克浏览器 -> com.quark.browser
+QQ浏览器 -> com.tencent.mtt
+Edge 浏览器 -> com.microsoft.emmx
+浏览器 -> com.android.browser
+天气 -> com.stepos.weather
+日历 -> com.android.calendar
+时钟/闹钟 -> com.android.alarmclock
+相册/图库 -> com.stepos.media.gallery
+相机 -> com.stepos.media.camera
+录音机 -> com.android.soundrecorder
+汽水音乐 -> com.luna.music
+哔哩哔哩 -> tv.danmaku.bili
+抖音 -> com.ss.android.ugc.aweme
+微博 -> com.sina.weibo
+支付宝 -> com.eg.android.AlipayGphone
+高德地图 -> com.autonavi.minimap
+多邻国 -> com.duolingo
+起点读书 -> cn.yuewen.ywapp
+WPS Office -> cn.wps.moffice_eng
+应用商店 -> com.stepos.appstore
+小跃(语音助手) -> com.stepos.alphame
+WorkBuddy -> com.tencent.workbuddy.app
+Clash -> com.github.kr328.clash.foss
+扫码 -> com.stepos.scanner
+搜狗输入法 -> com.sohu.inputmethod.sogou.oem

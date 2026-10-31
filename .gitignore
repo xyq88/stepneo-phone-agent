@@ -1,0 +1,29 @@
+# 构建产物
+.build/
+daemon/build/
+daemon/*.jar
+daemon/*.jar.bak-*
+app/build/
+app/phoneai.keystore
+.toolchain/
+
+# 备份与临时文件
+*.bak
+*.bak-*
+*.orig
+*.rej
+*.log
+tmp/
+.DS_Store
+
+# 本地/设备专属，不要提交
+device/opencode-env
+config/opencode-env
+*.keystore
+*.jks
+.env
+
+# 大目录（历史上放下载包与旧版本，不进仓库）
+downloads/
+legacy/
+分享包/

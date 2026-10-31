@@ -1,0 +1,4 @@
+QQ农场：phone_launch com.tencent.mobileqq → 点底部"动态" → 点"QQ经典农场"
+计算器：phone_launch com.stepos.calculator
+回桌面：phone_key HOME
+换壁纸：phone_launch 用 component=com.stepos.wallpapersetting/.SystemCustomizeCenterActivity，进去后点「壁纸」→ 在「我的壁纸」里选一张 → 点「设为壁纸」/「应用」。设置 App 里的「选择壁纸来源」页是空的，别走那条

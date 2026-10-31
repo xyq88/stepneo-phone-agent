@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0c0d10">
+<title>后台屏实况</title>
+<style>
+  html,body{margin:0;height:100%;background:#0c0d10;color:#e8ecf3;
+    font:14px/1.45 -apple-system,system-ui,"PingFang SC","Noto Sans CJK SC",sans-serif;}
+  header{position:sticky;top:0;z-index:9;display:flex;gap:8px;align-items:center;
+    padding:8px 10px;background:#15171bcc;backdrop-filter:blur(8px);border-bottom:1px solid #23262d;flex-wrap:wrap}
+  h1{font-size:13px;margin:0;font-weight:600;letter-spacing:.4px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{padding:4px 10px;border-radius:9px;background:#22262e;color:#cfd6e2;font-size:12px;
+    border:1px solid #2c313a}
+  .tab.on{background:#3d7bff;border-color:#3d7bff;color:#fff}
+  .sp{flex:1}
+  .hint{font-size:11px;color:#7f8794}
+  #stage{padding:6px;display:flex;justify-content:center}
+  #v{width:100%;max-width:920px;border-radius:12px;background:#000;display:block}
+  #bar{padding:4px 10px 14px;color:#7f8794;font-size:12px;text-align:center}
+  .bad{color:#ff8b8b}
+</style>
+</head>
+<body>
+<header>
+  <h1>后台屏实况</h1>
+  <div class="tabs" id="tabs"><span class="tab">…</span></div>
+  <span class="sp"></span>
+  <span class="hint" id="hint">点=点击 拖=滑动</span>
+</header>
+<div id="stage"><img id="v" alt="等待画面"></div>
+<div id="bar">连接中…</div>
+<script>
+var cur = 0, paused = false, lastUrl = '';
+var img = document.getElementById('v');
+var tabs = document.getElementById('tabs');
+var bar = document.getElementById('bar');
+
+function setBar(t, bad){ bar.textContent = t; bar.className = bad ? 'bad' : ''; }
+var lastList = [];
+function curSlot(){
+  for (var i=0;i<lastList.length;i++) if (lastList[i].display === cur) return lastList[i].slot || (i+1);
+  return '-';
+}
+
+function refresh(){
+  if (paused) return;
+  var url = '/frame.jpg?display=' + cur + '&q=50&t=' + Date.now();
+  fetch(url, {cache:'no-store'}).then(function(r){
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.blob();
+  }).then(function(b){
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = URL.createObjectURL(b);
+    img.src = lastUrl;
+    var now = new Date();
+    setBar(now.toLocaleTimeString('zh-CN', {hour12:false}) + ' · 第 ' + curSlot() + ' 块 · ' + Math.round(b.size/1024) + ' KB' + (img.naturalWidth ? ' · ' + img.naturalWidth + '×' + img.naturalHeight : ''));
+  }).catch(function(e){ setBar('取帧失败：' + e.message, true); });
+}
+
+function loadTabs(){
+  fetch('/status?t=' + Date.now()).then(function(r){ return r.json(); }).then(function(d){
+    var list = (d && d.displays) || [];
+    lastList = list;
+    if (!list.length){
+      tabs.innerHTML = '<span class="tab">没有后台屏</span>';
+      setBar('当前没有运行中的后台屏', true);
+      return;
+    }
+    var has = false;
+    for (var i=0;i<list.length;i++) if (list[i].display === cur) has = true;
+    if (!has) cur = list[0].display;
+    tabs.innerHTML = list.map(function(x, i){
+      var lab = x.slot || (i + 1);
+      return '<span class="tab' + (x.display === cur ? ' on' : '') + '" data-d="' + x.display + '">'
+           + '第' + lab + '块' + (x.name ? ' · ' + x.name : '') + '</span>';
+    }).join('');
+    var els = tabs.querySelectorAll('.tab');
+    for (var k=0;k<els.length;k++){
+      els[k].onclick = function(){ cur = +this.getAttribute('data-d'); loadTabs(); refresh(); };
+    }
+  }).catch(function(){});
+}
+
+function send(qs){
+  fetch('/input?display=' + cur + '&' + qs).catch(function(){});
+  setTimeout(refresh, 260);
+}
+
+function mapPt(clientX, clientY){
+  var r = img.getBoundingClientRect();
+  var w = img.naturalWidth || 1080, h = img.naturalHeight || 2404;
+  var x = Math.round((clientX - r.left) / r.width * w);
+  var y = Math.round((clientY - r.top) / r.height * h);
+  x = Math.max(0, Math.min(w - 1, x));
+  y = Math.max(0, Math.min(h - 1, y));
+  return [x, y];
+}
+
+/* 鼠标：点击 */
+img.addEventListener('click', function(e){
+  if (img._dragged) { img._dragged = false; return; }
+  var p = mapPt(e.clientX, e.clientY);
+  send('kind=tap&x=' + p[0] + '&y=' + p[1]);
+});
+
+/* 触屏：轻点=点击，拖动=滑动 */
+var sx=0, sy=0, st=0, moved=false;
+img.addEventListener('touchstart', function(e){
+  if (e.touches.length !== 1) return;
+  var t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); moved = false;
+}, {passive:true});
+img.addEventListener('touchmove', function(e){
+  if (e.touches.length !== 1) return;
+  var t = e.touches[0];
+  if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) moved = true;
+}, {passive:true});
+img.addEventListener('touchend', function(e){
+  var t = e.changedTouches[0];
+  if (!moved){
+    var p = mapPt(sx, sy);
+    img._dragged = true;
+    send('kind=tap&x=' + p[0] + '&y=' + p[1]);
+    return;
+  }
+  var a = mapPt(sx, sy), b = mapPt(t.clientX, t.clientY);
+  var dur = Math.min(1200, Math.max(120, Date.now() - st));
+  img._dragged = true;
+  send('kind=swipe&x1=' + a[0] + '&y1=' + a[1] + '&x2=' + b[0] + '&y2=' + b[1] + '&dur=' + dur);
+}, {passive:true});
+
+document.getElementById('hint').addEventListener('click', function(){
+  paused = !paused;
+  this.textContent = paused ? '已暂停 · 点此继续' : '点=点击 拖=滑动';
+  if (!paused) refresh();
+});
+
+loadTabs(); refresh();
+setInterval(refresh, 180);
+setInterval(loadTabs, 4000);
+</script>
+</body>
+</html>
