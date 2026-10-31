@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  手机重启后自动恢复（macOS launchd）
+  安装：
+    cp scripts/com.phoneai.attach.plist ~/Library/LaunchAgents/
+    launchctl unload ~/Library/LaunchAgents/com.phoneai.attach.plist 2>/dev/null
+    launchctl load   ~/Library/LaunchAgents/com.phoneai.attach.plist
+  查看日志：
+    tail -f /tmp/phoneai-attach.log
+  卸载：
+    launchctl unload ~/Library/LaunchAgents/com.phoneai.attach.plist
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.phoneai.attach</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-lc</string>
+    <string>REPO="$HOME/stepneo-phone-agent"; ADB="$(command -v adb || echo /opt/homebrew/bin/adb)"; "$REPO/scripts/attach.sh" --quiet</string>
+  </array>
+
+  <!-- 登录即跑一次，之后每 2 分钟检查一次（没设备就静默退出） -->
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartInterval</key>
+  <integer>120</integer>
+
+  <key>StandardOutPath</key>
+  <string>/tmp/phoneai-attach.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/phoneai-attach.log</string>
+
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

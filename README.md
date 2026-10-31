@@ -140,6 +140,43 @@ adb shell cmd appops set com.phoneai.hud SYSTEM_ALERT_WINDOW allow
 - **踩过的坑**：[`docs/pitfalls.md`](docs/pitfalls.md) —— 从 `adb push` 的 mtime、`case` 分支漏 `return`，
   到 ROM 的窗口会话限制，都记在里面。
 
+## 手机重启后怎么恢复
+
+手机重启只会丢一件事：`app_process` 跑的 **daemon**（不是系统服务，开机没人拉起它）。
+悬浮球 APK、`/data/local/tmp` 里的文件、已装的 App 都不会丢。所以恢复 = 重新拉起 daemon：
+
+```bash
+./scripts/attach.sh          # 找设备 -> 按需部署 -> 拉起 daemon -> 拉起悬浮球 -> 体检
+./scripts/attach.sh --wait 120   # 开机时设备还没就绪：最多等 120 秒
+```
+
+- **插着 USB**：手机重启后跑一次就行（也可挂个 launchd 定时任务，见下）
+- **不想插线**：开发者选项打开「**无线调试**」并与本机 `adb pair` 一次；之后 `attach.sh`
+  会用 `adb mdns services` 自动发现端口并连上（手机和电脑需在同一 Wi-Fi）
+
+自动跑（macOS）：
+
+```bash
+cp scripts/com.phoneai.attach.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.phoneai.attach.plist
+# 之后登录即跑一次、每 2 分钟检查一次，掉线自动重连；日志 /tmp/phoneai-attach.log
+```
+
+### 为什么不能做成一个纯 App
+
+这套能跑起来，靠的是 **shell 身份（uid 2000）**，普通 APK 拿不到这些能力：
+
+| 能力 | 普通 App | 说明 |
+|---|---|---|
+| 建虚拟屏 / 截虚拟屏 | ✅ | `DisplayManager` + `ImageReader` 是公开 API |
+| 把别的 App 启动到虚拟屏 | ❌ | `setLaunchDisplayId` 需要系统/特权权限 |
+| 把点击注入到虚拟屏上的 App | ❌ | 无障碍 `dispatchGesture` 只作用于主屏；跨屏要 `INJECT_EVENTS` |
+| 读虚拟屏上别的 App 的界面树 | ❌ | `getWindows()` 只给主屏窗口 |
+| 主屏上读树/点击/截图/启动 | ✅ | 无障碍服务都能做 |
+
+所以「后台屏跑别的 App」这部分**必然是 adb shell 身份**；能做成 App 的只有主屏自动化（另做一套，
+体验会和后台屏割裂）。`attach.sh` 的做法不是绕过这个限制，而是把"重启后要手动敲的那几步"自动化。
+
 ## 已知限制
 
 - 一次只能有一个悬浮球；面板一次看一块屏（点标签切）。
