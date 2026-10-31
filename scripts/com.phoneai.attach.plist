@@ -20,7 +20,7 @@
   <array>
     <string>/bin/bash</string>
     <string>-lc</string>
-    <string>REPO="$HOME/stepneo-phone-agent"; ADB="$(command -v adb || echo /opt/homebrew/bin/adb)"; "$REPO/scripts/attach.sh" --quiet</string>
+    <string>exec "$HOME/stepneo-phone-agent/scripts/attach.sh" --quiet</string>
   </array>
 
   <!-- 登录即跑一次，之后每 2 分钟检查一次（没设备就静默退出） -->

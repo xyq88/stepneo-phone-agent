@@ -157,8 +157,13 @@ adb shell cmd appops set com.phoneai.hud SYSTEM_ALERT_WINDOW allow
 自动跑（macOS）：
 
 ```bash
+# 1) 装 agent（注意路径：在任意目录下都用绝对路径）
 cp scripts/com.phoneai.attach.plist ~/Library/LaunchAgents/
+# 2) 注册并在你自己的终端里执行（这一步在受限环境/沙箱里会报 EIO，正常终端可以）
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.phoneai.attach.plist
+# 3) 立即跑一次验证（应看到 daemon 被拉起）
+launchctl kickstart -k gui/$(id -u)/com.phoneai.attach
+launchctl print gui/$(id -u)/com.phoneai.attach | grep -E "state|runs|last exit"
 # 之后登录即跑一次、每 2 分钟检查一次，掉线自动重连；日志 /tmp/phoneai-attach.log
 ```
 

@@ -31,10 +31,17 @@ done
 
 say()  { [ "${QUIET}" = 1 ] && return 0; printf '%s\n' "$*"; }
 die()  {
-  if [ "${QUIET}" = 1 ]; then exit 0; fi   # 没插设备/没开机时不算错误，别刷日志
-  printf '错误: %s\n' "$*" >&2; exit 1
+  # 静默模式也要把错误写出去（launchd 会收进日志），否则出问题完全看不到
+  printf '[%s] 错误: %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >&2
+  exit 1
 }
 
+# launchd 的登录 shell 里 `command -v adb` 可能返回别名，所以这里按常见路径逐个找
+if ! command -v "$ADB" >/dev/null 2>&1; then
+  for c in /opt/homebrew/bin/adb /usr/local/bin/adb "$HOME/Library/Android/sdk/platform-tools/adb"; do
+    [ -x "$c" ] && { ADB="$c"; break; }
+  done
+fi
 command -v "$ADB" >/dev/null 2>&1 || die "找不到 adb（可设 ADB=/path/to/adb）"
 
 # ---------------------------------------------------------------- 找设备
@@ -122,8 +129,9 @@ if ping_daemon; then
   say "daemon 已在运行（:${PORT}）"
 else
   say "拉起 daemon（:${PORT}）…"
-  # 必须用子 shell 分离：直接 `&` 会让 adb shell 等后台进程的输出，连接不断开、脚本挂死
-  A shell "(cd ${ROOT} && setsid sh -c 'CLASSPATH=phone-ui-daemon.jar exec app_process / PhoneUiDaemon ${PORT} > tmp/ui-daemon.log 2>&1' >/dev/null 2>&1 &) ; echo started" >/dev/null 2>&1
+  # 关键：必须把 stdio 全部断开 + 立刻 exit，否则 adb shell 会一直等着这个后台进程，
+  # 脚本就卡死在这里（实测 `( ... &) ; echo` 会挂 10s+ 不返回）
+  A shell "cd ${ROOT}; setsid sh -c 'CLASSPATH=phone-ui-daemon.jar exec app_process / PhoneUiDaemon ${PORT}' </dev/null >tmp/ui-daemon.log 2>&1 & exit 0" >/dev/null 2>&1
   i=0
   while [ "$i" -lt 20 ]; do
     ping_daemon && break
