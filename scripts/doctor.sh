@@ -17,7 +17,8 @@ echo "  版本: $(cat "$ROOT/VERSION" 2>/dev/null || echo '未标记')"
 echo "-- 1. UI 守护进程 --"
 if printf 'ping\n' | /system/bin/timeout 4 nc -w 3 127.0.0.1 "$PORT" 2>/dev/null | head -n 1 | grep -q '^0$'; then
   pid=$(ps -o PID,ARGS 2>/dev/null | grep -F "PhoneUiDaemon $PORT" | grep -v grep | awk '{print $1}' | head -n 1)
-  n=$(ps -o PID,ARGS 2>/dev/null | grep -F "PhoneUiDaemon $PORT" | grep -v grep | wc -l | tr -d ' ')
+  # 只数真正的 app_process，否则启动命令里的 sh -c "...PhoneUiDaemon..." 也会被算进去（假 WARN）
+  n=$(ps -o PID,ARGS 2>/dev/null | grep -F "PhoneUiDaemon $PORT" | grep -v grep | grep -c "app_process")
   ok "在响应，pid=${pid:-?}"
   [ "$n" = 1 ] || warn "守护进程数量=$n（应只有 1 个）"
 else
