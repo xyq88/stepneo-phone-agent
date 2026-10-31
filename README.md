@@ -6,6 +6,10 @@
 > 全部基于 **adb shell 身份（uid 2000）**，不需要 root、不需要 Shizuku、不需要安装 Xposed。
 > 原生适配：StepX Neo（PZ261A / StepOS，Android 16），其他 Android 11+ 机型理论上通用。
 
+| 悬浮球（收起，球上数字 = 后台屏数量） | 面板展开（实时画面 + 直接操作后台屏） |
+|---|---|
+| ![悬浮球](docs/images/bubble.jpg) | ![面板](docs/images/panel.jpg) |
+
 ```
          ┌─────────────── 电脑/Mac ───────────────┐        ┌──────────── 手机 ────────────┐
  任务文本 │  scripts/deploy.sh   daemon/build.sh   │  adb   │  sdcard-watcher.sh (shell)   │
