@@ -512,6 +512,15 @@ public class HudService extends Service {
             slots = sl;
             names = n;
             sizes = sz;
+            // 选中的那块屏可能已经被销毁（任务结束重建了后台屏，display id 会变）。
+            // 不换过去的话，下面「丢弃迟到帧」会把每一帧都丢掉 —— 画面永远停在“等待画面…”。
+            boolean alive = false;
+            for (int k = 0; k < i.size(); k++) if (i.get(k) == selDisplay) { alive = true; break; }
+            if (!alive) {
+                frame = null;
+                if (i.isEmpty()) selDisplay = -1;
+                else selDisplay = (sel > 0 && i.contains(sel)) ? sel : i.get(0);
+            }
             // 只有还没选过才跟随服务端；用户点过标签后不再被覆盖
             if (selDisplay <= 0 && sel > 0) selDisplay = sel;
             if (selDisplay <= 0 && !i.isEmpty()) selDisplay = i.get(0);
@@ -596,7 +605,8 @@ public class HudService extends Service {
                 dst.set(0, hh, W, hh + bh);
                 c.drawBitmap(bm, src, dst, imgp);
             } else {
-                textC(c, ids.isEmpty() ? "没有后台屏" : "等待画面…", W / 2f, hh + bh / 2f, 12 * dp, 0xFF8A9099);
+                textC(c, ids.isEmpty() ? "没有后台屏" : "等待画面…（这块屏上还没启动 App）",
+                        W / 2f, hh + bh / 2f, 11 * dp, 0xFF8A9099);
             }
 
             fill.setColor(0xFF20242A);
