@@ -152,7 +152,7 @@ public class HudService extends Service {
         } catch (Throwable ignored) { }
     }
 
-    /** 面板宽度可调（右下角拖）。太窄了看不清画面，所以下限 35% 屏宽。 */
+    /** 面板宽度可调（底栏中间的把手上下拉）。太窄了看不清画面，所以下限 35% 屏宽。 */
     void setPanelWidth(int w) {
         int[] ssz = screenSize();
         int sw = ssz[0], sh = ssz[1];
@@ -213,7 +213,7 @@ public class HudService extends Service {
         int sh = ssz[1];
         if (expanded) {
             int[] sz = view.curSize();
-            int chrome = (int) (58 * density);
+            int chrome = (int) (62 * density);   // 顶栏 36dp + 底栏 26dp
             int maxH = sh - (int) (96 * density);
             float aspect = sz[1] / (float) sz[0];
             panelAspect = aspect;
@@ -264,7 +264,7 @@ public class HudService extends Service {
     /** 面板位置（拖动后记住）；-1 = 还没拖过，自动居中。 */
     int panelX = -1;
     int panelY = -1;
-    /** 面板宽度（右下角拖拽调的）；-1 = 默认占屏宽 95%。 */
+    /** 面板宽度（底栏把手上下拉调的）；-1 = 默认占屏宽 50%。 */
     int panelW = -1;
     /** 缩放时钉住上边（-1 = 不钉）：底边向上收，顶栏不动。 */
     int resizePinTop = -1;
@@ -475,9 +475,9 @@ public class HudService extends Service {
         boolean dragBar;
         float dragAncX, dragAncY;
         int dragBaseX, dragBaseY;
-        /** 右下角拖拽缩放。 */
+        /** 底栏中间的把手：上下拉动缩放。 */
         boolean resizing;
-        float resizeAncX;
+        float resizeAncY;
         int resizeBaseW;
         /** 拖动过程中只是预览，松手才真正改尺寸（边拖边改会让窗口从手指下缩走，被系统 CANCEL）。 */
         int resizeWant;
@@ -551,6 +551,25 @@ public class HudService extends Service {
             c.drawText(s, cx, cy - (fm.ascent + fm.descent) / 2f, txt);
         }
 
+        /** 左对齐 / 右对齐文字（底栏中间要让位给缩放把柄）。 */
+        void textAt(Canvas c, String s, float x, float cy, float size, int color, Paint.Align al) {
+            txt.setTextSize(size);
+            txt.setColor(color);
+            txt.setTextAlign(al);
+            Paint.FontMetrics fm = txt.getFontMetrics();
+            c.drawText(s, x, cy - (fm.ascent + fm.descent) / 2f, txt);
+            txt.setTextAlign(Paint.Align.CENTER);
+        }
+
+        /** 按宽度截断，避免底栏文字压到中间的缩放把柄上。 */
+        String fit(String s, float maxW, float size) {
+            txt.setTextSize(size);
+            if (s == null || txt.measureText(s) <= maxW) return s == null ? "" : s;
+            String t = s;
+            while (t.length() > 1 && txt.measureText(t + "…") > maxW) t = t.substring(0, t.length() - 1);
+            return t + "…";
+        }
+
         @Override
         protected void onDraw(Canvas c) {
             int W = getWidth(), H = getHeight();
@@ -567,7 +586,7 @@ public class HudService extends Service {
                 textC(c, "后台", cx, cy + 14 * dp, 9 * dp, 0xFF9DB6D8);
                 return;
             }
-            int hh = (int) (36 * dp), fh = (int) (22 * dp);
+            int hh = (int) (36 * dp), fh = (int) (26 * dp);
             int[] sz = curSize();
             int fullH = (int) ((W) * (sz[1] / (float) sz[0]));
             // 宽度优先的代价：按宽度算出来的画面比窗口高时，只画上面能放下的部分（底部裁掉）
@@ -616,22 +635,29 @@ public class HudService extends Service {
             dst.set(0, H - fh, W, H);
             c.drawRoundRect(dst, 14 * dp, 14 * dp, fill);
             c.drawRect(0, H - fh, W, H - fh + 16 * dp, fill);
-            // 右下角缩放把柄（三条斜线）
-            float gx = W - 9 * dp, gy = H - fh - 9 * dp;
-            line.setStrokeWidth(1.6f * dp);
-            line.setColor(resizing ? 0xFF4C8DFF : 0xFF7E8794);
-            for (int i = 0; i < 3; i++) {
-                c.drawLine(gx - i * 6 * dp, gy, gx, gy - i * 6 * dp, line);
-            }
-            String tip;
+
+            // 底部中间的缩放把柄：一条横条，按住往上下拉（上拉缩小、下拉放大）。
+            // 之前放在右下角、横向拖动，手指要伸到屏幕角落再左右划，很别扭；
+            // 底边在哪就在哪拉，方向跟视觉一致，而且拇指够得到。
+            float ghw = 38 * dp, ghh = 5 * dp;
+            float gcy = H - fh / 2f;
+            fill.setColor(resizing ? 0xFF4C8DFF : 0xFF828C9A);
+            dst.set(W / 2f - ghw / 2f, gcy - ghh / 2f, W / 2f + ghw / 2f, gcy + ghh / 2f);
+            c.drawRoundRect(dst, ghh / 2f, ghh / 2f, fill);
+
+            // 文字让开中间的把柄：左边状态、右边静音
+            int swp = svc.screenSize()[0];
+            int cw = svc.panelW > 0 ? svc.panelW : (svc.lp == null ? W : svc.lp.width);
+            float sideW = W / 2f - ghw / 2f - 14 * dp;
             if (resizing) {
-                int swp = svc.screenSize()[0];
-                int cw = svc.panelW > 0 ? svc.panelW : svc.lp.width;
-                tip = "宽 " + Math.round(cw * 100f / Math.max(1, swp)) + "% · 松手固定";
+                textAt(c, fit("宽 " + Math.round(cw * 100f / Math.max(1, swp)) + "%", sideW, 9 * dp),
+                        12 * dp, gcy, 9 * dp, 0xFF4C8DFF, Paint.Align.LEFT);
+                textAt(c, "松手固定", W - 12 * dp, gcy, 9 * dp, 0xFF4C8DFF, Paint.Align.RIGHT);
             } else {
-                tip = ids.isEmpty() ? "-" : (label() + " · 点=点击 拖=滑动" + (muted ? " · 静音" : ""));
+                textAt(c, fit(ids.isEmpty() ? "-" : label(), sideW, 9 * dp),
+                        12 * dp, gcy, 9 * dp, 0xFF7E8794, Paint.Align.LEFT);
+                if (muted) textAt(c, "静音", W - 12 * dp, gcy, 9 * dp, 0xFFFFB08A, Paint.Align.RIGHT);
             }
-            textC(c, tip, W / 2f, H - fh / 2f, 9 * dp, muted ? 0xFFFFB08A : 0xFF7E8794);
         }
 
         /** 静音按钮在顶栏的位置（在关闭按钮左边）。 */
@@ -711,22 +737,24 @@ public class HudService extends Service {
                     downY = y;
                     downAt = System.currentTimeMillis();
                     moving = false;
-                    // 展开时：顶栏（标签/按钮区）和底栏都能拖动整块面板；
+                    // 展开时：顶栏（标签/按钮区）和底栏两侧都能拖动整块面板；
                     // 中间画面区留给点击/滑动注入，不能拖，否则会把操作吃掉。
-                    // 右下角 46x44dp 是缩放把持区，优先判定（在画面区里，但不注入点击）
-                    resizing = expanded && x > getWidth() - 46 * dp && y > getHeight() - 44 * dp;
-                    dragBar = !resizing && expanded && (y < 36 * dp || y > getHeight() - 22 * dp);
+                    // 底栏正中间那条把柄是缩放区（46dp 宽、底栏往上多 12dp，好按），优先判定。
+                    resizing = expanded
+                            && Math.abs(x - getWidth() / 2f) < 48 * dp
+                            && y > getHeight() - 26 * dp - 12 * dp;
+                    dragBar = !resizing && expanded && (y < 36 * dp || y > getHeight() - 26 * dp);
                     if (resizing && svc.lp != null) {
-                        resizeAncX = e.getRawX();
+                        resizeAncY = e.getRawY();
                         resizeBaseW = svc.lp.width;
                         resizeWant = resizeBaseW;
                         if (svc.panelX < 0) {
                             svc.panelX = svc.lp.x;
                             svc.panelY = svc.lp.y;
                         }
-                        // 钉住上边：缩小时底边往上收，顶栏不动
+                        // 钉住上边：上拉缩小时底边跟着手指往上收，顶栏不动
                         svc.resizePinTop = svc.lp.y;
-                        svc.resizeMinH = svc.lp.y + svc.lp.height - svc.lp.y;   // = 当前高度，够手指用
+                        svc.resizeMinH = svc.lp.height;
                     }
                     // 拖动必须用「原始屏幕坐标 + 逐帧增量」：
                     // 窗口跟着手指动，view 内坐标会漂；按按下点算绝对量也会漂。
@@ -752,11 +780,16 @@ public class HudService extends Service {
                     }
                     if (resizing) {
                         int sw = svc.screenSize()[0];
-                        int want = resizeBaseW + Math.round(e.getRawX() - resizeAncX);
+                        // 上下拉动：dy<0 是往上拉（缩小），dy>0 往下拉（放大）。
+                        // 宽度变化 = dy / 画面宽高比，这样底边正好跟手（高度变化就是 dy）。
+                        float asp = Math.max(0.2f, svc.panelAspect);
+                        int want = resizeBaseW + Math.round((e.getRawY() - resizeAncY) / asp);
                         want = Math.max((int) (sw * 0.35f), Math.min(sw, want));
-                        // 手指如果低于窗口底边，就把窗口向下撑到手指以下，避免 CANCEL
-                        int minH = Math.round(e.getRawY() - svc.resizePinTop) + (int) (34 * dp);
-                        svc.resizeMinH = minH;
+                        // 手指离底边只有十几 dp：缩小时窗口必须还包着手指，否则系统 CANCEL 掉手势
+                        int[] box = svc.availBox();
+                        int cap = svc.screenSize()[1] - box[2] - box[3];
+                        svc.resizeMinH = Math.min(cap,
+                                Math.round(e.getRawY() - svc.resizePinTop) + (int) (12 * dp));
                         if (want != resizeWant) {
                             resizeWant = want;
                             svc.setPanelWidth(want);   // 不用松手就能看到变化
@@ -810,7 +843,7 @@ public class HudService extends Service {
                     int hh = (int) (36 * dp);
                     int[] sz = curSize();
                     int fullH = (int) ((getWidth()) * (sz[1] / (float) sz[0]));
-                    int bh = Math.min(fullH, Math.max(1, getHeight() - hh - (int) (22 * dp)));
+                    int bh = Math.min(fullH, Math.max(1, getHeight() - hh - (int) (26 * dp)));
                     if (y < hh) {
                         // 静音按钮（关闭钮左边）：点一下切换，状态先本地翻转，再让 daemon 确认
                         if (x > getWidth() - 64 * dp && x < getWidth() - 36 * dp) {
