@@ -1740,7 +1740,8 @@ public final class PhoneUiDaemon {
     }
 
     private static void hudHide() {
-        if (!hudOn) return;
+        // 不再用 hudOn 短路：悬浮球可能是 attach.sh / 手动拉起的，daemon 不知道；
+        // am stopservice 是幂等的，没在跑也没关系
         shOut("am stopservice -n " + HUD_SVC);
         hudOn = false;
     }

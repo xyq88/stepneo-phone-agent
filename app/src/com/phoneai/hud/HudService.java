@@ -274,7 +274,10 @@ public class HudService extends Service {
     float panelAspect = 2404f / 1080f;
 
     void setBallHidden(boolean hidden) {
-        if (view == null || lp == null || wm == null || view.expanded) return;
+        if (view == null || lp == null || wm == null) return;
+        // 后台屏没了：面板开着也要先收起来，否则球会一直挂在屏幕上
+        if (hidden && view.expanded) view.collapse();
+        if (view.expanded) return;
         int want = hidden ? -lp.width - 40 : ballX;
         if (lp.x == want) return;
         lp.x = want;

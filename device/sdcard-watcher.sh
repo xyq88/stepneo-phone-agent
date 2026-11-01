@@ -128,6 +128,18 @@ fi
 [ -f "$DIR/cmd.txt" ] && LAST=$(stat -c %Y "$DIR/cmd.txt" 2>/dev/null || echo 0)
 HC=0   # 空闲打扫计数器：每 600 拍（约 10 分钟）做一次 housekeeping
 
+
+# 任务收尾：销毁所有后台屏 + 关掉悬浮球。
+# 模型不一定调用 phone_display action=destroy（被中途停止时肯定不会），
+# 所以这里由执行器兜底，否则球会一直挂在主人屏幕上。
+cleanup_screens() {
+  _port=$(cat "$ROOT/config/ui-port" 2>/dev/null || echo 19080)
+  printf 'display destroy\n' | /system/bin/timeout 3 nc -w 2 127.0.0.1 "$_port" >/dev/null 2>&1
+  # daemon 的 hudOn 标志可能和实际不同步（悬浮球也可能被 attach.sh 直接拉起），
+  # 所以不管标志，直接停服务；没在跑也无害
+  /system/bin/timeout 5 am stopservice -n com.phoneai.hud/.HudService >/dev/null 2>&1
+}
+
 echo "[$(date '+%m-%d %H:%M:%S')] watcher started" >> "$LOG"
 
 # 终止一次运行：opencode 的 musl 运行时自建了进程组，只杀 timeout 的组会漏，
@@ -199,6 +211,7 @@ while true; do
       if [ -s "$ROOT/tmp/drop-body.txt" ] && [ "$HASH" != "$(cat "$ROOT/tmp/last-body.hash" 2>/dev/null)" ]; then
         echo "$HASH" > "$ROOT/tmp/last-body.hash"
         echo "[$(date '+%m-%d %H:%M:%S')] exec $ID" >> "$LOG"
+        cleanup_screens          # 开局先清掉上次残留
         echo "running $ID" > "$DIR/status.txt"
         rm -f "$DIR/result.txt"
         # 每条新任务重新录一条路线（phone_replay 用）
@@ -389,6 +402,8 @@ while true; do
           fi
           echo "[$(date '+%m-%d %H:%M:%S')] done $ID code=$code" >> "$LOG"
         fi
+        # 收尾：销毁后台屏 + 关悬浮球（被停止/失败时模型来不及清理）
+        cleanup_screens
         # 只保留最近 50 组结果/错误，编号即时间戳，按名字排序取旧的删
         prune_dir "$DIR/result" 50
         prune_dir "$DIR/error" 50

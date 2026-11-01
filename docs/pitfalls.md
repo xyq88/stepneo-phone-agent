@@ -173,3 +173,24 @@ ROM 也不会开机执行 `/data/local/tmp` 下脚本。
 **修法**：上限改到 `4095`（`integer_between(0;4095)` / `maximum:4095`）。
 
 **教训**：任何「系统自增且不回收」的 id 都别写死上界；参数校验失败要能被模型看见（这次是 `isError` 但模型理解成"工具坏了"）。
+
+## 17. 任务结束/被停止后，后台屏和悬浮球留在屏幕上
+
+**症状**：在主屏上点了「停止生成」，任务确实停了，但后台屏还占着、悬浮球一直挂在屏幕左边不消失。
+
+**原因有三层**：
+
+1. 清理全靠模型自觉——提示词让它在结束时 `phone_display action=destroy`，但**被中途停止时它根本来不及执行**；
+2. 执行器（`sdcard-watcher.sh`）收尾时只写 status/result，**没做任何清理**；
+3. daemon 的 `hudHide()` 用内部 `hudOn` 标志短路，而悬浮球也可能是 `attach.sh`／手动拉起的，daemon 并不知道 → 认为"没开"，于是不关；
+4. 悬浮球面板处于**展开**状态时，`setBallHidden()` 直接 return（早期为了不打断用户操作），所以球不会消失。
+
+**修法**（四件事一起做，缺一不可）：
+
+- `sdcard-watcher.sh` 增加 `cleanup_screens()`：`display destroy` 销毁全部后台屏 + `am stopservice` 直接停悬浮球；
+  **任务开始前也调一次**，清掉上一次崩溃留下的屏（避免占编号）；
+- `hudHide()` 不再看 `hudOn`，直接 `am stopservice`（幂等）；
+- HUD 的 `setBallHidden(true)` 时若面板展开**先 collapse 再隐藏**；
+- 成功、失败、被停止三条路径都走到同一个收尾点。
+
+**实测**：任务运行中（1 块屏 + 悬浮球在跑）→ 触发「新指令覆盖」取消 → 状态 `cancelled`、后台屏 0、悬浮球服务 0。
