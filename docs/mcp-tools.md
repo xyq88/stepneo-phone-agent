@@ -1,6 +1,6 @@
 # MCP 工具手册
 
-21 个工具，全部以 `phone_` 开头。参数以 `tools/list` 返回的 JSON Schema 为准，本文只列常用项。
+22 个工具，全部以 `phone_` 开头。参数以 `tools/list` 返回的 JSON Schema 为准，本文只列常用项。
 
 ## 通用约定
 

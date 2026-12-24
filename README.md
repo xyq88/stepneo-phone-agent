@@ -42,11 +42,12 @@
 - **固定路径零模型重放**：录一遍动作，之后 `phone_replay` 直接跑，逐步核对包名 + 锚点文字，对不上就停。
 - **结果核实**：`phone_assert text=15|package=...` 用规则核对屏幕，终结「模型自称完成」。
 - **省 token 的批量**：`phone_batch` 把连续动作合并成一次调用；滑动/点击默认带回新界面（`next_ui`）。
+- **任务结束自动清场**：任务无论正常结束、失败还是被中止，执行器都会销毁全部后台屏并关掉悬浮球（新任务开始前也会先清一次），不依赖模型自己调 `phone_display destroy`。
 
 ## 目录
 
 ```
-├── mcp/phone-mcp.sh            # MCP server（stdio，21 个工具），跑在电脑侧，通过 adb 驱动手机
+├── mcp/phone-mcp.sh            # MCP server（stdio，22 个工具），跑在电脑侧，通过 adb 驱动手机
 ├── device/sdcard-watcher.sh    # 手机侧执行器：轮询 cmd.txt → 跑 opencode → 写 result.txt
 ├── device/py/                  # 手机 Linux 容器里的 python 桥（OCR/裁剪/差分）
 ├── device/opencode.json        # opencode 配置样例（把 phone-mcp.sh 注册成 MCP）
@@ -149,6 +150,9 @@ adb shell cmd appops set com.phoneai.hud SYSTEM_ALERT_WINDOW allow
 ```bash
 ./scripts/attach.sh          # 找设备 -> 按需部署 -> 拉起 daemon -> 拉起悬浮球 -> 体检
 ./scripts/attach.sh --wait 120   # 开机时设备还没就绪：最多等 120 秒
+./scripts/attach.sh --no-hud     # 只拉起 daemon，不启动悬浮球
+./scripts/attach.sh --quiet      # 静默模式（launchd 定时任务用，没消息就一声不吭）
+PHONE_SERIAL=xxx ./scripts/attach.sh   # 设备不止一台时，指定序列号
 ```
 
 - **插着 USB**：手机重启后跑一次就行（也可挂个 launchd 定时任务，见下）
