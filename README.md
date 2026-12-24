@@ -159,6 +159,7 @@ adb shell cmd appops set com.phoneai.hud SYSTEM_ALERT_WINDOW allow
 
 ```bash
 # 1) 装 agent（注意路径：在任意目录下都用绝对路径）
+#    先编辑 scripts/com.phoneai.attach.plist 里的脚本路径，改成你本机 clone 的绝对路径
 cp scripts/com.phoneai.attach.plist ~/Library/LaunchAgents/
 # 2) 注册并在你自己的终端里执行（这一步在受限环境/沙箱里会报 EIO，正常终端可以）
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.phoneai.attach.plist

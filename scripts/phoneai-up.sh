@@ -5,7 +5,7 @@
 # 注意：不要在手机端 rm tmp/watcher.pid 再拉——会绕过单实例守护造成双执行器。
 set -u
 ADB=/opt/homebrew/bin/adb
-SERIAL=${SERIAL:-YOUR_DEVICE_SERIAL}
+SERIAL=${SERIAL:-$($ADB devices 2>/dev/null | awk 'NR>1 && $2=="device"{print $1; exit}')}
 ROOT=/data/local/tmp/stepneo-codex
 
 $ADB -s "$SERIAL" get-state >/dev/null 2>&1 || { echo "!! 设备未连接"; exit 1; }

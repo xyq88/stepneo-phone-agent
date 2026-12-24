@@ -21,12 +21,8 @@ Edge 浏览器 -> com.microsoft.emmx
 微博 -> com.sina.weibo
 支付宝 -> com.eg.android.AlipayGphone
 高德地图 -> com.autonavi.minimap
-多邻国 -> com.duolingo
-起点读书 -> cn.yuewen.ywapp
 WPS Office -> cn.wps.moffice_eng
 应用商店 -> com.stepos.appstore
 小跃(语音助手) -> com.stepos.alphame
-WorkBuddy -> com.tencent.workbuddy.app
-Clash -> com.github.kr328.clash.foss
 扫码 -> com.stepos.scanner
 搜狗输入法 -> com.sohu.inputmethod.sogou.oem

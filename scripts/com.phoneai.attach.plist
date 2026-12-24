@@ -20,6 +20,7 @@
   <array>
     <string>/bin/bash</string>
     <string>-lc</string>
+    <!-- 按你本机 clone 的实际路径修改下一行 -->
     <string>exec "$HOME/stepneo-phone-agent/scripts/attach.sh" --quiet</string>
   </array>
 
